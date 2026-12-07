@@ -1,0 +1,80 @@
+# 🎶 Euterpe — reproductor MP3 Bluetooth (proyecto de Navidad)
+
+*Euterpe, la musa de la música, «la que alegra».*
+
+![Montado, vista frontal](renders/04_montado_frente.png)
+
+Reproductor de música para cascos Bluetooth, 90 × 60 × 19 mm con carcasa, pantalla táctil de 2,8".
+
+**Estado: componentes COLOCADOS, sin rutar.** ERC 0 errores, DRC sin solapes. Siguiente paso: rutar.
+
+## Arquitectura
+| Bloque | Pieza | LCSC |
+|---|---|---|
+| MCU | STM32F412RET6 (100 MHz, USB, SDIO, I2S) | C89374 |
+| Bluetooth | ESP32-WROOM-32E (A2DP hacia los cascos) | C701341 |
+| Memoria | microSD interna 32-128 GB (Molex 104031-0811) | C585350 |
+| Cargador | BQ24075 (USB-C, ~450 mA, power-path) | C15464 |
+| 3,3 V | TPS63031 buck-boost | C15516 |
+| USB | USB-C HRO TYPE-C-31-M-12 + USBLC6 | C165948 / C7519 |
+| Pantalla | 2,8" IPS 240×320 ST7789V (SPI) + táctil capacitivo GT911 (I2C), FPC 18p + 6p a 0,5 mm (conectores Hirose FH12) | C506792 / C202118 |
+| Batería | LiPo 3,7 V 1000 mAh 603450 con protección, conector JST PH 2.0 | (aparte) |
+
+Audio: STM32 lee el MP3 de la microSD → lo decodifica → I2S → ESP32 → Bluetooth → cascos.
+
+## Botones (canto superior, de izquierda a derecha visto de frente)
+- 🌙 **Luna** = bajar volumen · ⭐ **Estrella** = subir volumen
+- ❤️ **Corazón** = como un móvil:
+  - apagado + pulsar → se enciende
+  - pulsación corta → apaga/enciende SOLO la pantalla (la música sigue sonando)
+  - pulsación larga (~3 s) → apagado total
+- Con el USB-C enchufado la placa está siempre alimentada (para cargar y programar).
+
+## Primera programación (SIN soldar nada)
+1. Enchufar el USB-C (la placa se enciende sola).
+2. Con un clip, por los agujeritos de la tapa trasera: **mantener BOOT, pulsar y soltar RESET, soltar BOOT**.
+3. El STM32 aparece como "STM32 BOOTLOADER" (DFU). Programar con STM32CubeProgrammer (USB).
+4. El ESP32 se programa luego a través del STM32 (modo puente) por el mismo USB-C.
+- Plan B: Tag-Connect TC2030 J6 (SWD con ST-Link) y J7 (UART del ESP32), solo pads, sin soldar.
+
+## Fabricación en JLCPCB
+- PCB 4 capas, 1,6 mm, 84 × 54 mm. Montaje **Economic, una sola cara (TOP)**.
+- `fabricacion/BOM_JLCPCB.csv` ya tiene el formato de JLCPCB. Faltan Gerber y CPL (después del rutado).
+- La pantalla, la batería y la microSD van aparte y se montan a mano (pantalla con cinta de doble cara; su flex pasa por la ranura de la PCB).
+
+## ⚠️ Antes de rutar
+- Pantalla comprada: AliExpress *DUOWEISI* «IPS **HP28030-DCT**» (versión para enchufar, IPS + táctil). Pinout de J3/J4 tomado de las tablas del fabricante.
+  - J3 (18p): 1 GND · 2 RESET · 3 SCK · 4 D/C · 5 CS · 6 MOSI · 7 MISO · 8 GND · 9 3V3 · 10 LED-A · 11-14 LED-K · 15-18 NC
+  - J4 (6p): 1 GND · 2 RST · 3 INT · 4 SDA · 5 SCL · 6 3V3
+  - Los flex son largos (~54 mm pantalla, ~35 mm táctil): el sobrante se dobla en zigzag junto a la pantalla (zona «弯折区») con cinta kapton.
+- Revisar las asignaciones de pines del STM32 con STM32CubeMX (SDIO, I2S2, SPI1, I2C1, USART2, USB FS).
+
+## Carcasa (impresión 3D, `carcasa_stl/`)
+| Archivo | Color sugerido | Orientación |
+|---|---|---|
+| 1_tapa_frontal_LILA.stl | lila | ya viene cara abajo |
+| 2_tapa_trasera_ROSA.stl | rosa | ya viene cara abajo |
+| 3_tecla_corazon_encendido.stl | fucsia | plana |
+| 4_tecla_estrella_vol_mas.stl | amarillo | plana |
+| 5_tecla_luna_vol_menos.stl | menta | plana |
+PLA, capa 0,2 mm, 3 perímetros. Cierre con 2 tornillos M2 × 16 autorroscantes por detrás.
+La ventana con forma de corazón del LED de carga se puede rellenar con PLA transparente.
+
+## Imágenes
+| | |
+|---|---|
+| ![](renders/01_pcb_cara_componentes.png) | ![](renders/02_pcb_cara_pantalla.png) |
+| ![](renders/05_montado_iso_frente.png) | ![](renders/06_montado_trasera.png) |
+| ![](renders/08_despiece.png) | ![](renders/10_canto_superior_botones.png) |
+
+Esquema en PDF: [Esquema_Euterpe.pdf](Esquema_Euterpe.pdf)
+
+## Regenerar todo
+```
+python scripts/gen_pcb.py   # PCB (colocación)
+python scripts/gen_sch.py   # esquema
+python scripts/gen_models.py; python scripts/gen_case.py   # modelos 3D y carcasa
+python scripts/render_all.py   # imágenes en renders/
+```
+Los scripts usan el Python de KiCad 9 (+ `manifold3d` y `numpy` para la carcasa).
+**OJO:** `gen_pcb.py` reescribe la PCB: una vez empecéis a rutar a mano en KiCad, no volváis a ejecutarlo.
