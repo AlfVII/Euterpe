@@ -98,7 +98,8 @@ def groove_line(pts, w=0.6):
 def rivet_ring(x, y, r=1.2):
     return CrossSection.circle(r, 32).translate((x, y)) - CrossSection.circle(r - 0.45, 32).translate((x, y))
 
-MASK_C = (42.0, 27.5)
+MASK_C = (42.0, 29.0)
+MASK_K = 1.3          # escala de la mascara (1.3 = 30 % mas grande)
 def mask_outline(cx, cy, grow=0.0, k=1.0):
     """mascara chibi: frente ancha, mofletes redondos, barbilla corta"""
     pts = [(-13.5, -15), (13.5, -15), (14.5, -3), (12.5, 8), (6.5, 15.5), (-6.5, 15.5), (-12.5, 8), (-14.5, -3)]
@@ -129,7 +130,6 @@ def mask_piece():
     deep, mouth, fine = mask_face(0, 0)
     m -= prism(deep, T - 1.2, T + 1)                                                 # ojos grandes
     for sx in (-1, 1):
-        m += cyl(sx * 6.2 + sx * 1.6, -3.4, 0.75, T - 1.21, T - 0.2)                 # brillito en cada ojo (cute)
         m -= cyl(sx * 9.6, 5.2, 2.0, T - 0.35, T + 1)                                # mofletes (pintar de rosa si se quiere)
     m -= prism(mouth, T - 1.0, T + 1)
     for x in (-3.3, -1.1, 1.1, 3.3):
@@ -248,14 +248,16 @@ if THEME == 'kawaii':
     back -= prism(deco, Z_BACK_OUT - 1, Z_BACK_OUT + 0.6)
 else:
     mx, my = MASK_C
-    back -= prism(mask_outline(mx, my, 0.2), Z_BACK_OUT - 1, Z_BACK_OUT + 0.4)            # asiento de la mascara
-    hood_o = mask_outline(mx, my, 4.2) + hullp([(mx - 7, my - 16), (mx + 7, my - 16), (mx, my - 22.5)]).offset(1.2, JoinType.Round)
-    hood = (hood_o - hood_o.offset(-0.8, JoinType.Round)) ^ CrossSection.square((60, 38)).translate((mx - 30, my - 32))
-    hood += clasp(mx - 17.5, my + 13.0) + clasp(mx + 17.5, my + 13.0)
-    hood += groove_line([(mx - 14.2, my + 13.0), (mx - 8.0, my + 19.5)]) + groove_line([(mx + 14.2, my + 13.0), (mx + 8.0, my + 19.5)])
-    hood += small_star(mx - 24, my - 18, 2.0) + small_star(mx + 25, my - 15, 1.6) + small_star(mx + 30, my + 20, 1.3)
+    K = MASK_K
+    back -= prism(mask_outline(mx, my, 0.2, K), Z_BACK_OUT - 1, Z_BACK_OUT + 0.4)         # asiento de la mascara
+    hood_o = mask_outline(mx, my, 3.2, K) + hullp([(mx - 9, my - 16.0 * K), (mx + 9, my - 16.0 * K), (mx, my - 25.5)]).offset(1.0, JoinType.Round)
+    hood = (hood_o - hood_o.offset(-0.8, JoinType.Round)) ^ CrossSection.square((70, 38)).translate((mx - 35, my - 33))
+    cxl, cy_ = 20.8, my + 9.5
+    hood += clasp(mx - cxl, cy_) + clasp(mx + cxl, cy_)
+    hood += groove_line([(mx - cxl + 2.2, cy_ + 2.6), (mx - 9.0, my + 21.5)]) + groove_line([(mx + cxl - 2.2, cy_ + 2.6), (mx + 9.0, my + 21.5)])
+    hood += small_star(16.5, 9.5, 2.0) + small_star(68.0, 12.0, 1.6) + small_star(70.0, 30.0, 1.3)
     folds = None
-    for k, x0 in enumerate((6.0, 12.5, 19.0)):                             # pliegues de la capucha / capa
+    for k, x0 in enumerate((5.5, 11.0)):                             # pliegues de la capucha / capa
         ln = groove_line([(x0 + 1.6 * math.sin(t / 6 * math.pi), 7.0 + t * (30.0 - 3 * k) / 6) for t in range(7)])
         ln2 = groove_line([(84.0 - x0 - 1.6 * math.sin(t / 6 * math.pi), 11.0 + t * (30.0 - 3 * k) / 6) for t in range(7)])
         folds = ln + ln2 if folds is None else folds + ln + ln2
@@ -304,9 +306,9 @@ if THEME == 'kawaii':
     MASK = None
 else:
     METAL, VERDE, PLATA, OSCURO = (0.50, 0.52, 0.55), (0.16, 0.40, 0.20), (0.74, 0.76, 0.80), (0.28, 0.30, 0.33)
-    C_FRONT, C_BACK, C_KEYS = METAL, VERDE, [OSCURO, OSCURO, OSCURO]
-    N_FRONT, N_BACK = '1_tapa_frontal_GRIS_METAL.stl', '2_tapa_trasera_VERDE.stl'
-    MASK = mask_piece()
+    C_FRONT, C_BACK, C_KEYS = METAL, METAL, [OSCURO, OSCURO, OSCURO]
+    N_FRONT, N_BACK = '1_tapa_frontal_GRIS_METAL.stl', '2_tapa_trasera_GRIS_METAL.stl'
+    MASK = mask_piece().scale((MASK_K, MASK_K, 1.0))
 for f_ in os.listdir(STL):
     if f_[:2] in ('1_', '2_', '6_'):
         os.remove(os.path.join(STL, f_))

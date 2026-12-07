@@ -53,11 +53,11 @@ Audio: STM32 lee el MP3 de la microSD → lo decodifica → I2S → ESP32 → Bl
 | Archivo | Color sugerido | Orientación |
 |---|---|---|
 | 1_tapa_frontal_GRIS_METAL.stl | gris metal | ya viene cara abajo |
-| 2_tapa_trasera_VERDE.stl | verde oscuro | ya viene cara abajo |
+| 2_tapa_trasera_GRIS_METAL.stl | gris metal | ya viene cara abajo |
 | 3/4/5_boton_*.stl | gris oscuro | planos |
 | 6_mascara_GRIS_PLATA_pegar_detras.stl | plata | plana; se pega en el rebaje de la trasera |
 
-Estilo «armadura» (máscara de metal remachada y capucha verde). La versión anterior lila/rosa con corazones y estrellas
+Estilo «armadura» (máscara de metal remachada y capucha grabada). La versión anterior lila/rosa con corazones y estrellas
 se genera con `CARCASA=kawaii python scripts/gen_case.py`.
 PLA, capa 0,2 mm, 3 perímetros. Cierre con 2 tornillos M2 × 16 autorroscantes por detrás.
 La ventana con forma de corazón del LED de carga se puede rellenar con PLA transparente.
