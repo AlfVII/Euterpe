@@ -195,12 +195,10 @@ else:
     for x in (wx - hx, wx + hx):
         eng += rivet_ring(x, d['cy'], 1.0)
     gx = 79.5
-    eng += mini_mask_engrave(gx, 20.5, 0.36)                               # mini mascara chibi
-    for k in range(4):                                                     # rejilla
-        eng += rrect(1.2, 8.0, 0.6, gx - 3.6 + 2.4 * k, 35.0)
-    for (x, y, r) in ((wx - hx + 6, d['cy'] - hy + 5.5, 1.6), (wx + hx - 6, d['cy'] + hy - 5.5, 1.3)):
-        pass  # (la ventana ocupa esa zona; estrellas solo fuera del visor)
-    eng += small_star(73.5, 27.5, 1.5) + small_star(85.0, 27.5, 1.2)
+    eng += mini_mask_engrave(78.6, 24.0, 0.50)                               # mascara chibi del frontal (grande)
+    for k in range(4):                                                     # rejilla corta
+        eng += rrect(1.2, 6.0, 0.6, gx - 3.6 + 2.4 * k, 37.6)
+    eng += small_star(74.0, 6.5, 1.4) + small_star(85.0, 6.5, 1.1) + small_star(74.0, 47.5, 1.1)
     eng += groove_line([(wx + hx + 4.0, 11.0), (86.0, 11.0)]) + groove_line([(wx + hx + 4.0, 43.0), (86.0, 43.0)])
     for y in (6.5, 47.5):
         eng += rivet_ring(gx, y, 1.2)
