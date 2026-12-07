@@ -167,6 +167,13 @@ def main():
                      "min_via_diameter": 0.3, "min_through_hole_diameter": 0.15, "min_copper_edge_clearance": 0.3}}},
            "sheets": [[ROOT, "Root"]], "text_variables": {}}
     pf = os.path.join(PRJ, NAME + '.kicad_pro')
+    if os.path.exists(pf):          # conservar reglas y clases de red que guardo el rutado (route.py)
+        try:
+            old = json.load(open(pf))
+            old.setdefault('meta', {}).update(pro['meta']); old['sheets'] = pro['sheets']
+            pro = old
+        except ValueError:
+            pass
     json.dump(pro, open(pf, 'w'), indent=2)
     print('esquema OK,', len(placed), 'simbolos')
 

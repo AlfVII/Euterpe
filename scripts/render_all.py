@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """Genera las vistas 3D: PCB sola, aparato montado con carcasa, y despiece."""
 import os, sys, subprocess
+try:                      # sin ventanas 'wxWidgets Debug Alert' (asserts internos de KiCad) que paran el script
+    import wx; wx.DisableAsserts()
+except Exception:
+    pass
 import pcbnew
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen_pcb

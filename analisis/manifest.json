@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "project": "Euterpe.kicad_pro",
+  "current": "2026-12-07_2014",
+  "runs": {
+    "2026-12-07_2014": {
+      "source_hashes": {
+        "Euterpe.kicad_sch": "sha256:a4671a4f4fe7d5c89cd54dd5dfc00c213fafa43a4ddfb05d1e3a2d6a03c0bbb4",
+        "schematic.json": "sha256:06155145c02cf3b0a3ac02c2d286575e42bc1543fc6882a99eb817fd2ee11e19"
+      },
+      "outputs": {
+        "schematic": "schematic.json",
+        "spice": "spice.json"
+      },
+      "scripts": {
+        "schematic": "analyze_schematic.py Euterpe.kicad_sch"
+      },
+      "generated": "2026-12-07T20:14:45+01:00",
+      "pinned": false
+    }
+  }
+}

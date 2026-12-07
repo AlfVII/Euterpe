@@ -6,3 +6,7 @@ _vista_*
 fp-info-cache
 #auto_saved_files#
 ~*.lck
+
+# rutado: solo la placa final
+rutado/*
+!rutado/Euterpe_FINAL_rutado.kicad_pcb

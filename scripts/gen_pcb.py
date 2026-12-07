@@ -3,6 +3,10 @@
 contorno, ranura FPC, zona de antena, modelos 3D de pantalla y bateria.
 KiCad TOP (F.Cu) = cara de componentes (JLCPCB Economic, una cara). BOTTOM = cara de la pantalla."""
 import os, sys, math, uuid
+try:                      # sin ventanas 'wxWidgets Debug Alert' (asserts internos de KiCad) que paran el script
+    import wx; wx.DisableAsserts()
+except Exception:
+    pass
 import pcbnew
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from parts import P, BOARD_W, BOARD_H, DISPLAY, BATTERY, FPC_SLOT
@@ -185,6 +189,18 @@ def build(assembly=None):
     text(board, pcbnew.F_SilkS, 'Euterpe v1', MX(42), 52.6, 1.0)
     text(board, pcbnew.F_SilkS, 'RST', MX(8), 41.0, 0.8)
     text(board, pcbnew.F_SilkS, 'BOOT', MX(15), 41.0, 0.8)
+    # polaridad de la bateria junto a J2 (pin 1 = +, pin 2 = -)
+    j2 = board.FindFootprintByReference('J2')
+    for pd in j2.Pads():
+        if pd.GetNumber() in ('1', '2'):
+            px, py = pcbnew.ToMM(pd.GetPosition().x), pcbnew.ToMM(pd.GetPosition().y)
+            cx, cy = pcbnew.ToMM(j2.GetPosition().x), pcbnew.ToMM(j2.GetPosition().y)
+            dx, dy = px - cx, py - cy
+            n = max((dx * dx + dy * dy) ** 0.5, 0.1)
+            t = pcbnew.PCB_TEXT(board); t.SetText('+' if pd.GetNumber() == '1' else '-')
+            t.SetLayer(pcbnew.F_SilkS); t.SetTextSize(pcbnew.VECTOR2I(mm(1.5), mm(1.5))); t.SetTextThickness(mm(0.25))
+            t.SetPosition(pcbnew.VECTOR2I(mm(px + dx / n * 2.6), mm(py + dy / n * 2.6)))
+            board.Add(t)
 
     # zona sin cobre bajo la antena del ESP32 (todas las capas)
     esp = board.FindFootprintByReference('U3')
@@ -194,9 +210,10 @@ def build(assembly=None):
     z.SetDoNotAllowPads(False); z.SetDoNotAllowFootprints(False)
     ls = pcbnew.LSET(); [ls.AddLayer(l) for l in (pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.B_Cu)]
     z.SetLayerSet(ls); z.SetZoneName('ANTENA_ESP32')
-    ol = z.Outline(); ol.NewOutline()
+    ch = pcbnew.SHAPE_LINE_CHAIN()          # contorno cerrado antes de anadirlo (evita el aviso de wxWidgets)
     for (x, y) in [(ex1 - 7.0, ey0 - 0.5), (W + 0.5, ey0 - 0.5), (W + 0.5, ey1 + 0.5), (ex1 - 7.0, ey1 + 0.5)]:
-        ol.Append(mm(OX + x), mm(OY + y))
+        ch.Append(mm(OX + x), mm(OY + y))
+    ch.SetClosed(True); z.Outline().AddOutline(ch)
     board.Add(z)
 
     if assembly:

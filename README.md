@@ -6,7 +6,7 @@
 
 Reproductor de música para cascos Bluetooth, 90 × 60 × 19 mm con carcasa, pantalla táctil de 2,8".
 
-**Estado: componentes COLOCADOS, sin rutar.** ERC 0 errores, DRC sin solapes. Siguiente paso: rutar.
+**Estado: RUTADA (4 capas) y lista para JLCPCB.** ERC 0 · DRC 0 errores · 0 conexiones pendientes · esquema = PCB. Simulación SPICE de los subcircuitos OK. Revisión de esquema frente a hojas de datos aplicada.
 
 ## Arquitectura
 | Bloque | Pieza | LCSC |
@@ -38,16 +38,23 @@ Audio: STM32 lee el MP3 de la microSD → lo decodifica → I2S → ESP32 → Bl
 - Plan B: Tag-Connect TC2030 J6 (SWD con ST-Link) y J7 (UART del ESP32), solo pads, sin soldar.
 
 ## Fabricación en JLCPCB
-- PCB 4 capas, 1,6 mm, 84 × 54 mm. Montaje **Economic, una sola cara (TOP)**.
-- `fabricacion/BOM_JLCPCB.csv` ya tiene el formato de JLCPCB. Faltan Gerber y CPL (después del rutado).
-- La pantalla, la batería y la microSD van aparte y se montan a mano (pantalla con cinta de doble cara; su flex pasa por la ranura de la PCB).
+Archivos en `fabricacion/`:
+| Archivo | Para qué |
+|---|---|
+| `Euterpe_gerbers.zip` | Gerber + taladros → subir en *PCB Quote* |
+| `BOM_JLCPCB.csv` | lista de materiales (todas las piezas con código LCSC y stock) |
+| `CPL_JLCPCB.csv` | posiciones de montaje |
 
-## ⚠️ Antes de rutar
-- Pantalla comprada: AliExpress *DUOWEISI* «IPS **HP28030-DCT**» (versión para enchufar, IPS + táctil). Pinout de J3/J4 tomado de las tablas del fabricante.
-  - J3 (18p): 1 GND · 2 RESET · 3 SCK · 4 D/C · 5 CS · 6 MOSI · 7 MISO · 8 GND · 9 3V3 · 10 LED-A · 11-14 LED-K · 15-18 NC
-  - J4 (6p): 1 GND · 2 RST · 3 INT · 4 SDA · 5 SCL · 6 3V3
-  - Los flex son largos (~54 mm pantalla, ~35 mm táctil): el sobrante se dobla en zigzag junto a la pantalla (zona «弯折区») con cinta kapton.
-- Revisar las asignaciones de pines del STM32 con STM32CubeMX (SDIO, I2S2, SPI1, I2C1, USART2, USB FS).
+Opciones del pedido: **4 capas, 1,6 mm, 84 × 54 mm**, acabado HASL sin plomo o ENIG, **PCB Assembly → Economic, cara TOP**, 5 unidades.
+Pila de capas: F.Cu señales · In1 **plano GND** · In2 **plano 3V3** · B.Cu señales (estándar JLC04161H-7628 vale).
+- Reglas usadas (dentro de lo estándar de JLCPCB): pista ≥ 0,2 mm (potencia 0,3–0,35), separación ≥ 0,18 mm, vía 0,45/0,25 mm, cobre a ≥ 0,3 mm del borde.
+- **Al subir el CPL, revisar en la vista previa de JLCPCB la orientación** de: U1 (STM32, punto pin 1), U4 (BQ24075), U5 (TPS63031), U6 (USBLC6), Q1, D1/D4 (SOT-23), LEDs y conectores J1/J3/J4/J8/J9. JLCPCB a veces gira 90/180° los QFN y SOT-23; se corrige ahí mismo antes de pagar.
+- J3/J4 y J8/J9 son la misma pantalla con los pines en orden normal y espejo: se montan los cuatro y se enchufa el flex en la pareja que coincida (por si el pin 1 del flex viene al revés). Ver nota abajo.
+- La pantalla, la batería y la microSD van aparte y se montan a mano (pantalla con cinta de doble cara; su flex pasa por la ranura de la PCB).
+- Comprobar la **polaridad de la batería** antes de enchufarla: cable rojo al **+** serigrafiado junto a J2 (los JST PH de estas baterías vienen de las dos formas).
+
+### Rutado (reproducible)
+`scripts/route.py` → reglas y clases de red, planos GND/3V3, lazo del TPS63031 trazado a mano, vías a plano junto a cada pad, Freerouting (sin ventanas y con límite de tiempo), importación y remates (`fanout.py`, `close_gaps.py`).
 
 ## Carcasa (impresión 3D, `carcasa_stl/`)
 | Archivo | Color sugerido | Orientación |
@@ -73,10 +80,11 @@ Esquema en PDF: [Esquema_Euterpe.pdf](Esquema_Euterpe.pdf)
 
 ## Regenerar todo
 ```
-python scripts/gen_pcb.py   # PCB (colocación)
 python scripts/gen_sch.py   # esquema
+python scripts/route.py all # PCB: colocación (gen_pcb) + rutado completo (~1-2 h)
+python scripts/fab_jlcpcb.py   # Gerber, BOM y CPL en fabricacion/
 python scripts/gen_models.py; python scripts/gen_case.py   # modelos 3D y carcasa
 python scripts/render_all.py   # imágenes en renders/
 ```
 Los scripts usan el Python de KiCad 9 (+ `manifold3d` y `numpy` para la carcasa).
-**OJO:** `gen_pcb.py` reescribe la PCB: una vez empecéis a rutar a mano en KiCad, no volváis a ejecutarlo.
+**OJO:** `gen_pcb.py` y `route.py prepare/all` reescriben la PCB y borran el rutado. La placa rutada buena está también en `rutado/Euterpe_FINAL_rutado.kicad_pcb`.
