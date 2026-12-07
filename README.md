@@ -23,8 +23,8 @@ Reproductor de música para cascos Bluetooth, 90 × 60 × 19 mm con carcasa, pan
 Audio: STM32 lee el MP3 de la microSD → lo decodifica → I2S → ESP32 → Bluetooth → cascos.
 
 ## Botones (canto superior, de izquierda a derecha visto de frente)
-- 🌙 **Luna** = bajar volumen · ⭐ **Estrella** = subir volumen
-- ❤️ **Corazón** = como un móvil:
+- **−** (menta) = bajar volumen · **+** (amarillo) = subir volumen (el signo va en relieve, se encuentra al tacto)
+- **Encendido** (fucsia, el botón más largo) = como un móvil:
   - apagado + pulsar → se enciende
   - pulsación corta → apaga/enciende SOLO la pantalla (la música sigue sonando)
   - pulsación larga (~3 s) → apagado total
@@ -54,9 +54,9 @@ Audio: STM32 lee el MP3 de la microSD → lo decodifica → I2S → ESP32 → Bl
 |---|---|---|
 | 1_tapa_frontal_LILA.stl | lila | ya viene cara abajo |
 | 2_tapa_trasera_ROSA.stl | rosa | ya viene cara abajo |
-| 3_tecla_corazon_encendido.stl | fucsia | plana |
-| 4_tecla_estrella_vol_mas.stl | amarillo | plana |
-| 5_tecla_luna_vol_menos.stl | menta | plana |
+| 3_boton_encendido.stl | fucsia | plana |
+| 4_boton_vol_mas.stl | amarillo | plana |
+| 5_boton_vol_menos.stl | menta | plana |
 PLA, capa 0,2 mm, 3 perímetros. Cierre con 2 tornillos M2 × 16 autorroscantes por detrás.
 La ventana con forma de corazón del LED de carga se puede rellenar con PLA transparente.
 

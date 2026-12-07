@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Carcasa imprimible en 3D (90 x 60 mm, ~19 mm de grosor) para el Reproductor MP3 BT.
-Piezas: tapa frontal (lila), tapa trasera (rosa), tecla corazon (encendido), teclas estrella/luna (volumen).
+Piezas: tapa frontal (lila), tapa trasera (rosa), boton de encendido y botones de volumen +/-.
 Coordenadas de diseno: vista frontal, x,y en mm como la PCB (0..84, 0..54), z=0 en la cara de la pantalla de la PCB,
 +z hacia la pantalla. Salida: STL (orientados para imprimir) + WRL para el render de KiCad."""
 import os, sys, math
@@ -94,7 +94,7 @@ def side_cuts():
 
 def pocket_cuts():
     """rebajes exteriores donde asientan las teclas"""
-    c = [prism(heart(BTN_X, 0, 11).rotate(0), 0, 1)]
+    c = []
     return c
 
 # ---------------- tapa frontal (lila)
@@ -156,9 +156,16 @@ def side_key(shape_cs, stem_axis, at):
     k = face + stem + flange
     return k
 
-heart_key = side_key(heart(0, 0.6, 10.5), '+y', None)
-star_key = side_key(star(0, 0, 4.4), '+x', None)
-moon_key = side_key(CrossSection.circle(4.4, 48), '+x', None) + prism(moon(-0.3, 0, 3.3), -0.7, 0.01)   # disco con luna en relieve
+# botones normales: pastilla redondeada; encendido mas largo, volumen con + / - en relieve (se encuentran al tacto)
+def sign(plus):
+    cs = CrossSection.square((3.0, 0.7), True)
+    if plus:
+        cs = cs + CrossSection.square((0.7, 3.0), True)
+    return prism(cs, -0.5, 0.01)
+
+power_key = side_key(rrect(8.6, 4.4, 2.2, 0, 0), '+y', None)
+volup_key = side_key(rrect(7.0, 4.4, 2.2, 0, 0), '+y', None) + sign(True)
+voldn_key = side_key(rrect(7.0, 4.4, 2.2, 0, 0), '+y', None) + sign(False)
 
 def place_top(k, x):     # tecla en la pared superior: la cara queda fuera (y<-3) y el vastago entra hacia +y
     return k.rotate((-90, 0, 0)).translate((x, CY - CH / 2 - 1.8 + 0.4, Z_ACT))
@@ -166,7 +173,7 @@ def place_top(k, x):     # tecla en la pared superior: la cara queda fuera (y<-3
 def place_left(k, vy):   # pared izquierda: vastago hacia +x
     return k.rotate((0, 90, 0)).rotate((0, 0, 0)).translate((-CW / 2 + CX - 1.2, vy, Z_ACT))
 
-keys_placed = [place_top(heart_key, BTN_X), place_top(star_key, VOL[0]), place_top(moon_key, VOL[1])]
+keys_placed = [place_top(power_key, BTN_X), place_top(volup_key, VOL[0]), place_top(voldn_key, VOL[1])]
 
 # ---------------- exportar
 LILA, ROSA, FUCSIA, AMARILLO, MENTA = (0.78, 0.64, 0.95), (1.0, 0.72, 0.84), (1.0, 0.42, 0.66), (1.0, 0.86, 0.35), (0.55, 0.88, 0.80)
@@ -199,9 +206,9 @@ def stl(name, m, rot=(0, 0, 0)):
 
 stl('1_tapa_frontal_LILA.stl', front, (180, 0, 0))     # cara frontal sobre la cama
 stl('2_tapa_trasera_ROSA.stl', back)                     # cara trasera sobre la cama
-stl('3_tecla_corazon_encendido.stl', heart_key)
-stl('4_tecla_estrella_vol_mas.stl', star_key)
-stl('5_tecla_luna_vol_menos.stl', moon_key)
+stl('3_boton_encendido.stl', power_key)
+stl('4_boton_vol_mas.stl', volup_key)
+stl('5_boton_vol_menos.stl', voldn_key)
 
 # WRL para KiCad: cerrado y explotado
 for suffix, ex_f, ex_b in [('', 0.0, 0.0), ('_explotada', -28.0, 26.0)]:
