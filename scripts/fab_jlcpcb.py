@@ -6,6 +6,7 @@ import os, sys, subprocess, shutil, zipfile, csv
 
 PRJ = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 CLI = r'C:\Program Files\KiCad\9.0\bin\kicad-cli.exe'
+KPY = r'C:\Program Files\KiCad\9.0\bin\python.exe'
 BOMTOOL = os.path.expanduser(r'~\.claude\skills\bom\scripts\translate_bom_pnp.py')
 PCB = os.path.join(PRJ, 'Euterpe.kicad_pcb'); SCH = os.path.join(PRJ, 'Euterpe.kicad_sch')
 OUT = os.path.join(PRJ, 'fabricacion'); GER = os.path.join(OUT, 'gerbers')
@@ -49,6 +50,9 @@ def main():
     print('BOM refs', len(bom_refs), 'CPL refs', len(cpl_refs))
     print('en BOM y no en CPL:', sorted(bom_refs - cpl_refs) or 'ninguno')
     print('en CPL y no en BOM:', sorted(cpl_refs - bom_refs) or 'ninguno')
+    # giro/desplazamiento contra las huellas reales de JLCPCB (EasyEDA) + verificacion pad a pad
+    run([KPY, os.path.join(PRJ, 'scripts', 'check_jlc_rotation.py'),
+         os.path.join(PRJ, 'scripts', 'jlc_footprints'), '--fix'])
     run([CLI, 'sch', 'export', 'pdf', '-o', os.path.join(PRJ, 'Esquema_Euterpe.pdf'), SCH])
 
 if __name__ == '__main__':
