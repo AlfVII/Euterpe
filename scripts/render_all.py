@@ -40,6 +40,7 @@ if __name__ == '__main__':
     render(p1, '05_montado_iso_frente.png', 'bottom', '325,0,330', 0.95)
     render(p1, '06_montado_trasera.png', 'top', zoom=1.1)
     render(p1, '07_montado_canto_usb.png', 'bottom', '285,0,0', 1.0)
+    render(p1, '09_montado_iso_trasera.png', 'top', '325,0,30', 0.95)
     render(p1, '10_canto_superior_botones.png', 'back', zoom=1.0)
     p2 = board_with('carcasa_explotada.wrl', 'vista_despiece')
     render(p2, '08_despiece.png', 'bottom', '300,0,330', 0.6)
