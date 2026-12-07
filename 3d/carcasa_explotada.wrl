@@ -11564,7 +11564,7 @@ Shape {
 32,30,33,-1] }
 }
 Shape {
- appearance Appearance { material Material { diffuseColor 0.500 0.520 0.550 specularColor 0.25 0.25 0.25 shininess 0.40 transparency 0.00 } }
+ appearance Appearance { material Material { diffuseColor 0.160 0.400 0.200 specularColor 0.25 0.25 0.25 shininess 0.40 transparency 0.00 } }
  geometry IndexedFaceSet { creaseAngle 0.5 solid FALSE coord Coordinate { point [
 16.6787 10.7732 14.7244,
 16.9843 10.4247 14.7244,

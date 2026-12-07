@@ -306,8 +306,8 @@ if THEME == 'kawaii':
     MASK = None
 else:
     METAL, VERDE, PLATA, OSCURO = (0.50, 0.52, 0.55), (0.16, 0.40, 0.20), (0.74, 0.76, 0.80), (0.28, 0.30, 0.33)
-    C_FRONT, C_BACK, C_KEYS = METAL, METAL, [OSCURO, OSCURO, OSCURO]
-    N_FRONT, N_BACK = '1_tapa_frontal_GRIS_METAL.stl', '2_tapa_trasera_GRIS_METAL.stl'
+    C_FRONT, C_BACK, C_KEYS = METAL, VERDE, [OSCURO, OSCURO, OSCURO]
+    N_FRONT, N_BACK = '1_tapa_frontal_GRIS_METAL.stl', '2_tapa_trasera_VERDE.stl'
     MASK = mask_piece().scale((MASK_K, MASK_K, 1.0))
 for f_ in os.listdir(STL):
     if f_[:2] in ('1_', '2_', '6_'):

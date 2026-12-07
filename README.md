@@ -53,7 +53,7 @@ Audio: STM32 lee el MP3 de la microSD → lo decodifica → I2S → ESP32 → Bl
 | Archivo | Color sugerido | Orientación |
 |---|---|---|
 | 1_tapa_frontal_GRIS_METAL.stl | gris metal | ya viene cara abajo |
-| 2_tapa_trasera_GRIS_METAL.stl | gris metal | ya viene cara abajo |
+| 2_tapa_trasera_VERDE.stl | verde oscuro | ya viene cara abajo |
 | 3/4/5_boton_*.stl | gris oscuro | planos |
 | 6_mascara_GRIS_PLATA_pegar_detras.stl | plata | plana; se pega en el rebaje de la trasera |
 
