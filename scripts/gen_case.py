@@ -99,28 +99,62 @@ def rivet_ring(x, y, r=1.2):
     return CrossSection.circle(r, 32).translate((x, y)) - CrossSection.circle(r - 0.45, 32).translate((x, y))
 
 MASK_C = (42.0, 27.5)
-def mask_outline(cx, cy, grow=0.0):
-    pts = [(-12, -17), (12, -17), (13, -6), (12, 6), (7, 17), (-7, 17), (-12, 6), (-13, -6)]
-    cs = hullp([(cx + x, cy + y) for x, y in pts])
-    return cs.offset(-1.5, JoinType.Round).offset(1.5 + grow, JoinType.Round)
+def mask_outline(cx, cy, grow=0.0, k=1.0):
+    """mascara chibi: frente ancha, mofletes redondos, barbilla corta"""
+    pts = [(-13.5, -15), (13.5, -15), (14.5, -3), (12.5, 8), (6.5, 15.5), (-6.5, 15.5), (-12.5, 8), (-14.5, -3)]
+    cs = hullp([(cx + k * x, cy + k * y) for x, y in pts])
+    return cs.offset(-3.0 * k, JoinType.Round).offset(3.0 * k + grow, JoinType.Round)
+
+def tilted_eye(cx, cy, w, h, ang):
+    return rrect(w, h, h / 2, 0, 0).rotate(ang).translate((cx, cy))
+
+def mask_face(cx, cy, k=1.0):
+    """detalles de la cara (2D) para grabar: ojos, boca, juntas. Devuelve (cortes_profundos, cortes_finos)"""
+    deep = None
+    for sx in (-1, 1):
+        e = tilted_eye(cx + sx * 6.2 * k, cy - 2.6 * k, 7.6 * k, 3.6 * k, -sx * 14)
+        deep = e if deep is None else deep + e
+    mouth = rrect(11.0 * k, 3.0 * k, 1.5 * k, cx, cy + 9.6 * k)
+    fine = None
+    for sx in (-1, 1):
+        ln = groove_line([(cx + sx * 12.6 * k, cy + 0.5 * k), (cx + sx * 10.8 * k, cy + 7.5 * k), (cx + sx * 6.8 * k, cy + 13.8 * k)], 0.5)
+        fine = ln if fine is None else fine + ln
+    fine += groove_line([(cx - 13.0 * k, cy - 8.0 * k), (cx + 13.0 * k, cy - 8.0 * k)], 0.5)
+    return deep, mouth, fine
 
 def mask_piece():
-    """mascara metalica (pieza aparte, se pega en la trasera). z=0 cara pegada, +z cara vista"""
-    T = 1.6
-    m = prism(mask_outline(0, 0), 0, T)
-    m -= prism(mask_outline(0, 0, -0.9) ^ CrossSection.square((40, 6), True).translate((0, -10.5)), T - 0.3, T + 1)  # banda de la frente rebajada
-    for sx in (-1, 1):                                                            # ojos rasgados
-        m -= prism(hullp([(sx * 2.4, -4.2), (sx * 9.6, -5.6), (sx * 9.6, -3.2), (sx * 2.4, -2.4)]), T - 1.1, T + 1)
-        m -= prism(groove_line([(sx * 10.0, -1.5), (sx * 9.0, 8.0), (sx * 6.5, 15.5)], 0.5), T - 0.4, T + 1)  # juntas mejillas
-    for x in (-9, -4.5, 0, 4.5, 9):                                              # remaches de la frente
-        m += cyl(x, -10.5, 0.75, T - 0.35, T + 0.35)
-    m += prism(hullp([(-1.0, -3.5), (1.0, -3.5), (1.7, 6.0), (-1.7, 6.0)]), T - 0.01, T + 0.5)  # nariz
-    m -= prism(rrect(13.5, 3.2, 1.0, 0, 10.6), T - 1.0, T + 1)                   # boca
-    for x in (-4.5, -2.25, 0, 2.25, 4.5):
-        m += box(x - 0.4, 9.0, T - 1.05, x + 0.4, 12.2, T)                        # rejilla de la boca
-    for x, y in ((-10.5, 4.0), (10.5, 4.0), (-6.0, 14.0), (6.0, 14.0)):
-        m += cyl(x, y, 0.7, T - 0.01, T + 0.3)
+    """mascara metalica chibi (pieza aparte, se pega en la trasera). z=0 cara pegada, +z cara vista"""
+    T = 1.8
+    m = prism(mask_outline(0, 0), 0, T - 0.4) + prism(mask_outline(0, 0, -0.6), T - 0.41, T)   # canto biselado (escalon)
+    deep, mouth, fine = mask_face(0, 0)
+    m -= prism(deep, T - 1.2, T + 1)                                                 # ojos grandes
+    for sx in (-1, 1):
+        m += cyl(sx * 6.2 + sx * 1.6, -3.4, 0.75, T - 1.21, T - 0.2)                 # brillito en cada ojo (cute)
+        m -= cyl(sx * 9.6, 5.2, 2.0, T - 0.35, T + 1)                                # mofletes (pintar de rosa si se quiere)
+    m -= prism(mouth, T - 1.0, T + 1)
+    for x in (-3.3, -1.1, 1.1, 3.3):
+        m += box(x - 0.4, 8.3, T - 1.05, x + 0.4, 10.9, T - 0.05)                   # dientecitos de la rejilla
+    m -= prism(fine, T - 0.35, T + 1)
+    for x in (-10.5, -5.25, 0, 5.25, 10.5):                                          # remaches de la frente
+        m += cyl(x, -11.5, 0.95, T - 0.05, T + 0.3) + cyl(x, -11.5, 0.6, T + 0.29, T + 0.5)
+    m += prism(hullp([(-0.9, -4.0), (0.9, -4.0), (1.5, 3.6), (-1.5, 3.6)]), T - 0.01, T + 0.45)  # naricita
+    for x, y in ((-12.0, 3.0), (12.0, 3.0), (-6.0, 13.6), (6.0, 13.6)):
+        m += cyl(x, y, 0.75, T - 0.05, T + 0.3)
     return m
+
+def mini_mask_engrave(cx, cy, k):
+    """mini mascara grabada (contorno + cara) para el frontal"""
+    out = mask_outline(cx, cy, 0, k)
+    ring = out - out.offset(-0.6, JoinType.Round)
+    deep, mouth, fine = mask_face(cx, cy, k)
+    return ring + deep + mouth
+
+def clasp(x, y):
+    """cierre redondo de la capa: dos anillos + centro"""
+    return rivet_ring(x, y, 3.4) + rivet_ring(x, y, 2.0) + CrossSection.circle(0.7, 24).translate((x, y))
+
+def small_star(x, y, r):
+    return _star(x, y, r, r * 0.45)
 
 def side_cuts():
     """agujeros comunes a ambas tapas (atraviesan la pared en la zona de union)"""
@@ -161,8 +195,12 @@ else:
     for x in (wx - hx, wx + hx):
         eng += rivet_ring(x, d['cy'], 1.0)
     gx = 79.5
+    eng += mini_mask_engrave(gx, 20.5, 0.36)                               # mini mascara chibi
     for k in range(4):                                                     # rejilla
-        eng += rrect(1.3, 22.0, 0.65, gx - 3.6 + 2.4 * k, d['cy'])
+        eng += rrect(1.2, 8.0, 0.6, gx - 3.6 + 2.4 * k, 35.0)
+    for (x, y, r) in ((wx - hx + 6, d['cy'] - hy + 5.5, 1.6), (wx + hx - 6, d['cy'] + hy - 5.5, 1.3)):
+        pass  # (la ventana ocupa esa zona; estrellas solo fuera del visor)
+    eng += small_star(73.5, 27.5, 1.5) + small_star(85.0, 27.5, 1.2)
     eng += groove_line([(wx + hx + 4.0, 11.0), (86.0, 11.0)]) + groove_line([(wx + hx + 4.0, 43.0), (86.0, 43.0)])
     for y in (6.5, 47.5):
         eng += rivet_ring(gx, y, 1.2)
@@ -211,7 +249,11 @@ if THEME == 'kawaii':
 else:
     mx, my = MASK_C
     back -= prism(mask_outline(mx, my, 0.2), Z_BACK_OUT - 1, Z_BACK_OUT + 0.4)            # asiento de la mascara
-    hood = (mask_outline(mx, my, 3.6) - mask_outline(mx, my, 2.8)) ^ CrossSection.square((60, 36)).translate((mx - 30, my - 30))
+    hood_o = mask_outline(mx, my, 4.2) + hullp([(mx - 7, my - 16), (mx + 7, my - 16), (mx, my - 22.5)]).offset(1.2, JoinType.Round)
+    hood = (hood_o - hood_o.offset(-0.8, JoinType.Round)) ^ CrossSection.square((60, 38)).translate((mx - 30, my - 32))
+    hood += clasp(mx - 17.5, my + 13.0) + clasp(mx + 17.5, my + 13.0)
+    hood += groove_line([(mx - 14.2, my + 13.0), (mx - 8.0, my + 19.5)]) + groove_line([(mx + 14.2, my + 13.0), (mx + 8.0, my + 19.5)])
+    hood += small_star(mx - 24, my - 18, 2.0) + small_star(mx + 25, my - 15, 1.6) + small_star(mx + 30, my + 20, 1.3)
     folds = None
     for k, x0 in enumerate((6.0, 12.5, 19.0)):                             # pliegues de la capucha / capa
         ln = groove_line([(x0 + 1.6 * math.sin(t / 6 * math.pi), 7.0 + t * (30.0 - 3 * k) / 6) for t in range(7)])
@@ -237,7 +279,12 @@ def sign(plus):
         cs = cs + CrossSection.square((0.7, 3.0), True)
     return prism(cs, -0.5, 0.01)
 
-power_key = side_key(rrect(8.6, 4.4, 2.2, 0, 0), '+y', None)
+def power_icon():
+    ring = CrossSection.circle(1.45, 32) - CrossSection.circle(0.9, 32)
+    ring -= CrossSection.square((1.4, 1.4), True).translate((0, -1.3))
+    return prism(ring + CrossSection.square((0.55, 1.8), True).translate((0, -0.75)), -0.5, 0.01)
+
+power_key = side_key(rrect(8.6, 4.4, 2.2, 0, 0), '+y', None) + power_icon()
 volup_key = side_key(rrect(7.0, 4.4, 2.2, 0, 0), '+y', None) + sign(True)
 voldn_key = side_key(rrect(7.0, 4.4, 2.2, 0, 0), '+y', None) + sign(False)
 
