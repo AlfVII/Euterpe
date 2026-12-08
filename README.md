@@ -45,7 +45,7 @@ Archivos en `fabricacion/`:
 | `BOM_JLCPCB.csv` | lista de materiales (todas las piezas con código LCSC y stock) |
 | `CPL_JLCPCB.csv` | posiciones de montaje |
 
-Opciones del pedido: **4 capas, 1,6 mm, 84 × 54 mm**, acabado HASL sin plomo o ENIG, **PCB Assembly → Economic, cara TOP**, 5 unidades.
+Opciones del pedido: **4 capas, 1,6 mm, 84 × 54 mm**, acabado HASL sin plomo o ENIG, **PCB Assembly → Standard (obligatorio: el ESP32-WROOM-32E solo se monta en Standard), cara TOP**, 5 unidades. Raíles de borde: **solo en los lados cortos (izquierdo/derecho)**; el USB-C (J1) sobresale 1,1 mm del borde largo inferior y los botones laterales están a ras del borde largo superior, así que no puede haber raíl en los bordes largos. Si la web no deja elegir, indicarlo en las observaciones del pedido.
 Pila de capas: F.Cu señales · In1 **plano GND** · In2 **plano 3V3** · B.Cu señales (estándar JLC04161H-7628 vale).
 - Reglas usadas (dentro de lo estándar de JLCPCB): pista ≥ 0,2 mm (potencia 0,3–0,35), separación ≥ 0,18 mm, vía 0,45/0,25 mm, cobre a ≥ 0,3 mm del borde.
 - **Orientación ya corregida en el CPL**: `scripts/check_jlc_rotation.py` compara cada huella KiCad con la huella real de JLCPCB (EasyEDA, por código LCSC, caché en `scripts/jlc_footprints/`), calcula giro y desplazamiento de origen, reescribe el CPL y verifica pad a pad (peor desviación 0,26 mm, ESP32 por longitud de pad). Corregidos 18: U1 −90°, U3 (ESP32) +90° y 3,7 mm, U6 −90°, J4/J9/J5 180°, J1 (USB‑C) 1,57 mm, Q1/D1/D4/L1/Y2 180°, J2/J3/J8 <0,25 mm. Aun así, echar un vistazo final a la vista previa de JLCPCB (punto de pin 1 de U1/U3/U4/U5/U6) antes de pagar.
