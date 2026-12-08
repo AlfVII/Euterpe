@@ -37,6 +37,25 @@ def main():
          '--exclude-dnp', '-o', bom_k, SCH])
     bom_j = os.path.join(OUT, 'BOM_JLCPCB.csv')
     run([sys.executable, BOMTOOL, 'bom', bom_k, '-o', bom_j])
+    # JLCPCB marca como duplicado un mismo codigo LCSC en varias lineas
+    # (J3/J8, J4/J9, SW1/SW4/SW5, SW2/SW3): fusionar por codigo LCSC
+    rows = list(csv.DictReader(open(bom_j, encoding='utf-8')))
+    fields = list(rows[0].keys())
+    merged = {}
+    for r in rows:
+        k = r['LCSC Part #']
+        if k in merged:
+            m = merged[k]
+            m['Designator'] += ',' + r['Designator']
+            m['Quantity'] = str(int(m['Quantity']) + int(r['Quantity']))
+            if r['Comment'] not in m['Comment'].split(' / '):
+                m['Comment'] += ' / ' + r['Comment']
+        else:
+            merged[k] = dict(r)
+    with open(bom_j, 'w', newline='', encoding='utf-8') as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader(); w.writerows(merged.values())
+    print('BOM:', len(rows), 'lineas ->', len(merged), 'tras fusionar por LCSC')
     pos_k = os.path.join(OUT, 'posiciones_kicad.csv')
     run([CLI, 'pcb', 'export', 'pos', '--side', 'front', '--format', 'csv', '--units', 'mm',
          '--exclude-dnp', '--use-drill-file-origin', '-o', pos_k, PCB])
