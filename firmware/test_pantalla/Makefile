@@ -4,14 +4,14 @@
 CC = arm-none-eabi-gcc
 OBJCOPY = arm-none-eabi-objcopy
 CFLAGS = -mcpu=cortex-m4 -mthumb -Os -Wall -ffreestanding -ffunction-sections -fdata-sections -g
-LDFLAGS = -nostdlib -T stm32f412re.ld -Wl,--gc-sections -Wl,-Map=test.map -lgcc
+LDFLAGS = -nostdlib -T ../common/stm32f412re.ld -Wl,--gc-sections -Wl,-Map=test.map -lgcc
 
 test.bin: test.elf
 	$(OBJCOPY) -O binary $< $@
 	arm-none-eabi-size $<
 
-test.elf: main.c usb_dfu_rt.c stm32f412re.ld
-	$(CC) $(CFLAGS) main.c usb_dfu_rt.c $(LDFLAGS) -o $@
+test.elf: main.c ../common/usb_dfu_rt.c ../common/stm32f412re.ld
+	$(CC) $(CFLAGS) main.c ../common/usb_dfu_rt.c $(LDFLAGS) -o $@
 
 flash: test.bin
 	./flash.sh test.bin

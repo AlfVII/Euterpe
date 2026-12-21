@@ -1,7 +1,7 @@
 # Simulador de PC de la interfaz (sin ventana): pinta las pantallas en shots/*.png
 #   make        compila y genera las capturas (y shots/hoja.png con todas)
 LVGL = ../../lib/lvgl
-SRCS = main.c ../ui/ui.c $(wildcard ../fonts/*.c) $(shell find $(LVGL)/src -name '*.c')
+SRCS = main.c ../ui/ui.c ../fake/fake_model.c $(wildcard ../fonts/*.c) $(shell find $(LVGL)/src -name '*.c')
 OBJS = $(patsubst %.c,build/%.o,$(subst ../,up/,$(SRCS)))
 CFLAGS = -O1 -g -I.. -I$(LVGL) -I$(LVGL)/include -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE \
          -Wall -Wno-unused-function -MMD

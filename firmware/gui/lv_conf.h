@@ -794,7 +794,11 @@
  *============================================================================*/
 
 /** Logging */
-#define LV_USE_LOG 1
+#if defined(__ARM_ARCH)
+    #define LV_USE_LOG 0   /* placa: sin printf */
+#else
+    #define LV_USE_LOG 1
+#endif
 
 #if LV_USE_LOG
 /** Default log verbosity
@@ -867,10 +871,10 @@
 #endif /*LV_USE_THEME_DEFAULT*/
 
 /** Minimal styling, a good starting point for a custom theme. */
-#define LV_USE_THEME_SIMPLE 1
+#define LV_USE_THEME_SIMPLE 0
 
 /** Styling for 1-bit displays such as e-paper and dot-matrix panels. */
-#define LV_USE_THEME_MONO 1
+#define LV_USE_THEME_MONO 0
 
 
 
@@ -1011,13 +1015,13 @@
 #define LV_FONT_MONTSERRAT_10 0
 
 /** Montserrat 12 */
-#define LV_FONT_MONTSERRAT_12 1
+#define LV_FONT_MONTSERRAT_12 0
 
 /** Montserrat 14 */
-#define LV_FONT_MONTSERRAT_14 1
+#define LV_FONT_MONTSERRAT_14 0
 
 /** Montserrat 16 */
-#define LV_FONT_MONTSERRAT_16 1
+#define LV_FONT_MONTSERRAT_16 0
 
 /** Montserrat 18 */
 #define LV_FONT_MONTSERRAT_18 0
@@ -1026,7 +1030,7 @@
 #define LV_FONT_MONTSERRAT_20 0
 
 /** Montserrat 22 */
-#define LV_FONT_MONTSERRAT_22 1
+#define LV_FONT_MONTSERRAT_22 0
 
 /** Montserrat 24 */
 #define LV_FONT_MONTSERRAT_24 0
@@ -1116,7 +1120,7 @@
  *  which is no longer compiled in, causing a link error.
  */
 #define LV_USE_CUSTOM_FONT_DEFAULT 1
-#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(noto_12) LV_FONT_DECLARE(noto_14) LV_FONT_DECLARE(noto_b16) LV_FONT_DECLARE(noto_b22)
+#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(sym_12) LV_FONT_DECLARE(sym_14) LV_FONT_DECLARE(sym_16) LV_FONT_DECLARE(sym_22) LV_FONT_DECLARE(noto_12) LV_FONT_DECLARE(noto_14) LV_FONT_DECLARE(noto_b16) LV_FONT_DECLARE(noto_b22)
 #define LV_FONT_DEFAULT &noto_14
 
 #if !LV_USE_CUSTOM_FONT_DEFAULT
@@ -1238,10 +1242,10 @@
 #define LV_USE_ANIMIMG 1
 
 /** Arc */
-#define LV_USE_ARC 1
+#define LV_USE_ARC 0
 
 /** Arc label */
-#define LV_USE_ARCLABEL 1
+#define LV_USE_ARCLABEL 0
 
 /** Bar */
 #define LV_USE_BAR 1
@@ -1256,10 +1260,10 @@
 #define LV_USE_BUTTON 1
 
 /** Button matrix */
-#define LV_USE_BUTTONMATRIX 1
+#define LV_USE_BUTTONMATRIX 0
 
 /** Calendar */
-#define LV_USE_CALENDAR 1
+#define LV_USE_CALENDAR 0
 
 #if LV_USE_CALENDAR
 /** Week starts on Monday */
@@ -1337,19 +1341,19 @@
  *
  *  Enable: LV_USE_IMAGE
  */
-#define LV_USE_CANVAS 1
+#define LV_USE_CANVAS 0
 
 /** Chart */
-#define LV_USE_CHART 1
+#define LV_USE_CHART 0
 
 /** Checkbox */
-#define LV_USE_CHECKBOX 1
+#define LV_USE_CHECKBOX 0
 
 /** Dropdown
  *
  *  Enable: LV_USE_LABEL
  */
-#define LV_USE_DROPDOWN 1
+#define LV_USE_DROPDOWN 0
 
 /** Decodes images and plays videos with FFmpeg. It supports all major image
  *  formats, so do not enable other image decoders together with it.
@@ -1401,7 +1405,7 @@
 #define LV_USE_IMAGE 1
 
 /** Image button */
-#define LV_USE_IMAGEBUTTON 1
+#define LV_USE_IMAGEBUTTON 0
 
 /** Chinese input method that converts Pinyin typed on a keyboard widget
  *  into Chinese characters.
@@ -1431,7 +1435,7 @@
 #endif /*LV_USE_IME_PINYIN*/
 
 /** Keyboard */
-#define LV_USE_KEYBOARD 1
+#define LV_USE_KEYBOARD 0
 
 /** Label */
 #define LV_USE_LABEL 1
@@ -1451,13 +1455,13 @@
 #endif /*LV_USE_LABEL*/
 
 /** LED */
-#define LV_USE_LED 1
+#define LV_USE_LED 0
 
 /** Line */
-#define LV_USE_LINE 1
+#define LV_USE_LINE 0
 
 /** List */
-#define LV_USE_LIST 1
+#define LV_USE_LIST 0
 
 #if LV_USE_THORVG
 /** Plays Lottie JSON animations using the ThorVG Lottie parser.
@@ -1469,13 +1473,13 @@
 #endif /*LV_USE_THORVG*/
 
 /** Menu */
-#define LV_USE_MENU 1
+#define LV_USE_MENU 0
 
 /** Message box
  *
  *  Enable: LV_USE_LABEL
  */
-#define LV_USE_MSGBOX 1
+#define LV_USE_MSGBOX 0
 
 /** QR code
  *
@@ -1490,10 +1494,10 @@
  *
  *  Enable: LV_USE_LABEL
  */
-#define LV_USE_ROLLER 1
+#define LV_USE_ROLLER 0
 
 /** Scale */
-#define LV_USE_SCALE 1
+#define LV_USE_SCALE 0
 
 /** Slider
  *
@@ -1502,7 +1506,7 @@
 #define LV_USE_SLIDER 1
 
 /** Span */
-#define LV_USE_SPAN 1
+#define LV_USE_SPAN 0
 
 #if LV_USE_SPAN
 /** Maximum number of span descriptors */
@@ -1511,19 +1515,19 @@
 #endif /*LV_USE_SPAN*/
 
 /** Spinbox */
-#define LV_USE_SPINBOX 1
+#define LV_USE_SPINBOX 0
 
 /** Spinner */
-#define LV_USE_SPINNER 1
+#define LV_USE_SPINNER 0
 
 /** Switch */
-#define LV_USE_SWITCH 1
+#define LV_USE_SWITCH 0
 
 /** Text area
  *
  *  Enable: LV_USE_LABEL
  */
-#define LV_USE_TEXTAREA 1
+#define LV_USE_TEXTAREA 0
 
 #if LV_USE_TEXTAREA
 /** Default password show time (ms) */
@@ -1532,16 +1536,16 @@
 #endif /*LV_USE_TEXTAREA*/
 
 /** Table */
-#define LV_USE_TABLE 1
+#define LV_USE_TABLE 0
 
 /** Tabview */
-#define LV_USE_TABVIEW 1
+#define LV_USE_TABVIEW 0
 
 /** Tileview */
-#define LV_USE_TILEVIEW 1
+#define LV_USE_TILEVIEW 0
 
 /** Window */
-#define LV_USE_WIN 1
+#define LV_USE_WIN 0
 
 
 
@@ -2090,7 +2094,11 @@
 /** Periodically collect CPU, FPS and memory statistics and optionally show them in an
  *  on-screen overlay.
  */
-#define LV_USE_SYSMON 0
+#if defined(__ARM_ARCH)
+    #define LV_USE_SYSMON 1   /* placa: FPS y CPU en pantalla (medir rendimiento) */
+#else
+    #define LV_USE_SYSMON 0
+#endif
 
 #if LV_USE_SYSMON
 /** The port provides `lv_os_get_proc_idle_percent` a per-process idle percentage
@@ -2099,7 +2107,7 @@
 #define LV_SYSMON_PROC_IDLE_AVAILABLE 0
 
 /** Show the CPU usage and FPS count in a label on the screen. */
-#define LV_USE_PERF_MONITOR 0
+#define LV_USE_PERF_MONITOR LV_USE_SYSMON
 
 #if LV_USE_PERF_MONITOR
 /** Performance monitor position
@@ -2114,7 +2122,7 @@
  *  - LV_ALIGN_RIGHT_MID: Right middle
  *  - LV_ALIGN_CENTER
  */
-#define LV_USE_PERF_MONITOR_POS LV_ALIGN_BOTTOM_RIGHT
+#define LV_USE_PERF_MONITOR_POS LV_ALIGN_TOP_MID
 
 /** Print the performance data to the log instead of showing the on-screen label. */
 #define LV_USE_PERF_MONITOR_LOG_MODE 0

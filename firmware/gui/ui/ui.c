@@ -4,7 +4,6 @@
  * pestanas y pantalla "Reproduciendo" a pantalla completa. Todo el estado viene de model.h. */
 #include "ui.h"
 #include "model.h"
-#include <stdio.h>
 #include <string.h>
 
 /* ---------------------------------------------------------------- paleta */
@@ -107,9 +106,9 @@ static lv_obj_t *cover(lv_obj_t *parent, int album, int size)
     lv_obj_t *c = box(parent);
     lv_obj_set_size(c, size, size);
     lv_obj_set_style_radius(c, size >= 80 ? 6 : 3, 0);
-    lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
     if (a->cover) {
+        lv_obj_set_style_clip_corner(c, true, 0);     /* recortar esquinas cuesta: solo con imagen */
         lv_obj_t *img = lv_image_create(c);
         lv_image_set_src(img, a->cover);
         lv_obj_center(img);
@@ -139,7 +138,7 @@ static lv_obj_t *cover(lv_obj_t *parent, int album, int size)
     return c;
 }
 
-static void fmt_time(char *b, int s) { sprintf(b, "%d:%02d", s / 60, s % 60); }
+static void fmt_time(char *b, int s) { lv_snprintf(b, 8, "%d:%02d", s / 60, s % 60); }
 
 static lv_obj_t *round_button(lv_obj_t *parent, int size, const char *sym, bool filled)
 {
@@ -154,9 +153,6 @@ static lv_obj_t *round_button(lv_obj_t *parent, int size, const char *sym, bool 
         lv_obj_set_style_bg_grad_dir(b, LV_GRAD_DIR_VER, 0);
         lv_obj_set_style_border_color(b, lv_color_hex(0x9BEFA9), 0);
         lv_obj_set_style_border_width(b, 1, 0);
-        lv_obj_set_style_shadow_color(b, lv_color_hex(C_GREEN), 0);
-        lv_obj_set_style_shadow_width(b, 12, 0);
-        lv_obj_set_style_shadow_opa(b, LV_OPA_40, 0);
         lv_obj_set_style_bg_color(b, lv_color_hex(0x3AA352), LV_STATE_PRESSED);
     }
     lv_obj_t *l = label(b, size >= 40 ? &noto_b22 : &noto_b16, filled ? 0x0C1A10 : C_TEXT, sym);
@@ -267,7 +263,7 @@ static lv_obj_t *scroll_column(void)
 static void build_home(void)
 {
     lv_obj_t *col = scroll_column();
-    lv_obj_t *hi = label(col, &noto_b22, C_TEXT, "\xC2\xA1Hola!");
+    lv_obj_t *hi = label(col, &noto_b22, C_TEXT, "\xC2\xA1Hola, \xC3\x9Arsula!");
     lv_obj_set_style_pad_top(hi, 2, 0);
 
     /* "escuchado hace poco": 6 losetas de 2 en 2 */
@@ -283,7 +279,6 @@ static void build_home(void)
         lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_size(t, 109, 36);
         card_style(t, 4);
-        lv_obj_set_style_clip_corner(t, true, 0);
         lv_obj_t *c = cover(t, a, 30);
         lv_obj_align(c, LV_ALIGN_LEFT_MID, 0, 0);
         lv_obj_t *l = label(t, &noto_12, C_TEXT, lib_album(a)->title);
@@ -334,7 +329,7 @@ static void build_album(int a)
     dots(t, 112, 2);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 110, 0);
     char b[48];
-    snprintf(b, sizeof b, "%s\n%u canciones", al->artist, al->n_songs);
+    lv_snprintf(b, sizeof b, "%s\n%u canciones", al->artist, al->n_songs);
     lv_obj_t *s = label(head, &noto_12, C_TEXT2, b);
     lv_obj_set_width(s, 112);
     lv_obj_align_to(s, t, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 2);
@@ -351,7 +346,7 @@ static void build_album(int a)
         lv_obj_set_size(r, LV_PCT(100), 36);
         lv_obj_set_style_bg_color(r, lv_color_hex(0x262B30), LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
-        snprintf(b, sizeof b, "%d", i + 1);
+        lv_snprintf(b, sizeof b, "%d", i + 1);
         lv_obj_t *n = label(r, &noto_12, cur ? C_GREEN : C_TEXT2, cur ? (p->playing ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_PAUSE) : b);
         lv_obj_align(n, LV_ALIGN_LEFT_MID, 2, 0);
         lv_obj_t *tl = label(r, &noto_14, cur ? C_GREEN : C_TEXT, so->title);
@@ -398,7 +393,7 @@ static void build_library(void)
     char b[64];
     if (lib_view == 0) {
         for (int a = 0; a < lib_album_count(); a++) {
-            snprintf(b, sizeof b, "\xC3\x81lbum \xE2\x80\xA2 %s", lib_album(a)->artist);
+            lv_snprintf(b, sizeof b, "\xC3\x81lbum \xE2\x80\xA2 %s", lib_album(a)->artist);
             lv_obj_t *r = row(col, a, lib_album(a)->title, b, -1, p->song >= 0 && lib_song(p->song)->album == a);
             lv_obj_add_event_cb(r, on_open_album, LV_EVENT_CLICKED, (void *)(intptr_t)a);
         }
@@ -409,7 +404,7 @@ static void build_library(void)
             if (dup) continue;
             int n = 0;
             for (int k = 0; k < lib_album_count(); k++) n += !strcmp(lib_album(k)->artist, lib_album(a)->artist);
-            snprintf(b, sizeof b, "Artista \xE2\x80\xA2 %d %s", n, n == 1 ? "\xC3\xA1lbum" : "\xC3\xA1lbumes");
+            lv_snprintf(b, sizeof b, "Artista \xE2\x80\xA2 %d %s", n, n == 1 ? "\xC3\xA1lbum" : "\xC3\xA1lbumes");
             lv_obj_t *r = row(col, a, lib_album(a)->artist, b, -1, false);
             lv_obj_set_style_radius(lv_obj_get_child(r, 0), LV_RADIUS_CIRCLE, 0);   /* artistas: foto redonda */
             lv_obj_add_event_cb(r, on_open_album, LV_EVENT_CLICKED, (void *)(intptr_t)a);
@@ -444,7 +439,7 @@ static void build_favs(void)
     lv_obj_t *t = label(head, &noto_b22, 0xFFFFFF, "Favoritos");
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 44, 10);
     char b[40];
-    snprintf(b, sizeof b, "%d %s", n, n == 1 ? "canci\xC3\xB3n" : "canciones");
+    lv_snprintf(b, sizeof b, "%d %s", n, n == 1 ? "canci\xC3\xB3n" : "canciones");
     lv_obj_t *s = label(head, &noto_12, 0xCFEFD6, b);
     lv_obj_align(s, LV_ALIGN_TOP_LEFT, 46, 40);
     if (n) {
@@ -525,7 +520,7 @@ static void build_bt(void)
         card_style(r, 4);
         lv_obj_t *i1 = label(r, &noto_b16, d->known ? C_GREEN : C_TEXT2, d->known ? "\xE2\x98\x85" : LV_SYMBOL_AUDIO);
         (void)i1;
-        lv_obj_set_style_text_font(i1, d->known ? &noto_b16 : &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_font(i1, d->known ? &noto_b16 : &sym_14, 0);
         lv_obj_align(i1, LV_ALIGN_LEFT_MID, 10, 0);
         lv_obj_t *n = label(r, &noto_14, C_TEXT, d->name);
         dots(n, 150, 1);
@@ -583,7 +578,6 @@ static void build_mini(void)
     card_style(mini, 6);
     lv_obj_set_style_bg_color(mini, lv_color_hex(0x2B3238), 0);
     lv_obj_set_style_bg_grad_color(mini, lv_color_hex(0x1D2226), 0);
-    lv_obj_set_style_clip_corner(mini, true, 0);
     lv_obj_add_event_cb(mini, on_open_np, LV_EVENT_CLICKED, NULL);
     mini_title = label(mini, &noto_b16, C_TEXT, "");
     dots(mini_title, 136, 1);
@@ -596,8 +590,8 @@ static void build_mini(void)
     lv_obj_set_ext_click_area(mini_play, 6);
     lv_obj_add_event_cb(mini_play, on_toggle, LV_EVENT_CLICKED, NULL);
     mini_bar = lv_bar_create(mini);
-    lv_obj_set_size(mini_bar, W - 10, 2);
-    lv_obj_align(mini_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_size(mini_bar, W - 24, 2);
+    lv_obj_align(mini_bar, LV_ALIGN_BOTTOM_MID, 0, -1);
     lv_obj_set_style_radius(mini_bar, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(mini_bar, 0, LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(mini_bar, lv_color_hex(0x3A4148), LV_PART_MAIN);
@@ -619,7 +613,7 @@ static void build_nav(void)
         lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_size(b, 59, NAV_H);
         lv_obj_set_pos(b, 2 + i * 59, 0);
-        lv_obj_t *ic = label(b, i == 2 ? &noto_b16 : &lv_font_montserrat_16, C_TEXT2, icons[i]);
+        lv_obj_t *ic = label(b, i == 2 ? &noto_b16 : &sym_16, C_TEXT2, icons[i]);
         lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 6);
         lv_obj_t *tx = label(b, &noto_12, C_TEXT2, names[i]);
         lv_obj_align(tx, LV_ALIGN_TOP_MID, 0, 26);
@@ -645,7 +639,7 @@ static void build_now_playing(void)
     lv_obj_add_flag(np, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(np, LV_OBJ_FLAG_CLICKABLE);       /* que no pase el toque a lo de debajo */
 
-    lv_obj_t *down = label(np, &lv_font_montserrat_16, C_TEXT, LV_SYMBOL_DOWN);
+    lv_obj_t *down = label(np, &sym_16, C_TEXT, LV_SYMBOL_DOWN);
     lv_obj_add_flag(down, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(down, 12);
     lv_obj_align(down, LV_ALIGN_TOP_LEFT, 12, 10);
@@ -661,9 +655,6 @@ static void build_now_playing(void)
     np_cover = box(np);                                /* se rellena en np_refresh */
     lv_obj_set_size(np_cover, 150, 150);
     lv_obj_align(np_cover, LV_ALIGN_TOP_MID, 0, 40);
-    lv_obj_set_style_shadow_width(np_cover, 18, 0);
-    lv_obj_set_style_shadow_color(np_cover, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_shadow_opa(np_cover, LV_OPA_60, 0);
     lv_obj_set_style_radius(np_cover, 6, 0);
 
     np_title = label(np, &noto_b22, C_TEXT, "");
@@ -768,13 +759,13 @@ void ui_refresh(void)
     const player_t *p = player_get();
     char b[48];
     bt_state_t st = bt_state();
-    if (st == BT_CONNECTED) snprintf(b, sizeof b, LV_SYMBOL_BLUETOOTH " %s", bt_connected_name());
-    else snprintf(b, sizeof b, LV_SYMBOL_BLUETOOTH " %s", st == BT_SCANNING ? "Buscando\xE2\x80\xA6" : "Sin cascos");
+    if (st == BT_CONNECTED) lv_snprintf(b, sizeof b, LV_SYMBOL_BLUETOOTH " %s", bt_connected_name());
+    else lv_snprintf(b, sizeof b, LV_SYMBOL_BLUETOOTH " %s", st == BT_SCANNING ? "Buscando\xE2\x80\xA6" : "Sin cascos");
     lv_label_set_text(status_bt, b);
     lv_obj_set_style_text_color(status_bt, lv_color_hex(st == BT_CONNECTED ? C_GREEN : C_TEXT2), 0);
     const char *bat = p->battery > 85 ? LV_SYMBOL_BATTERY_FULL : p->battery > 60 ? LV_SYMBOL_BATTERY_3 :
                       p->battery > 35 ? LV_SYMBOL_BATTERY_2 : p->battery > 12 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
-    snprintf(b, sizeof b, "%s%u%% %s", p->charging ? LV_SYMBOL_CHARGE " " : "", p->battery, bat);
+    lv_snprintf(b, sizeof b, "%s%u%% %s", p->charging ? LV_SYMBOL_CHARGE " " : "", p->battery, bat);
     lv_label_set_text(status_bat, b);
 
     bool has = p->song >= 0;
