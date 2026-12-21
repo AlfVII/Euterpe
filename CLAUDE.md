@@ -72,6 +72,21 @@ sends DFU_DETACH, the firmware resets into the ROM bootloader (magic word at 0x2
 Reset_Handler), so flashing needs no buttons. Fallback: hold VOL- while plugging USB-C, or BOOT + RESET.
 Any new firmware should keep `usb_dfu_rt.c` so the button-free flow keeps working.
 
+## Music player (`firmware/gui`, `firmware/player`)
+
+- `gui/ui/ui.c`: LVGL 9.6 interface (submodule `firmware/lib/lvgl`, config `gui/lv_conf.h`), 240x320,
+  "armour" theme, Spotify-like tabs (Inicio/Biblioteca/Favoritos/Cascos) + mini player + Reproduciendo. It reads
+  and drives everything through `gui/ui/model.h`; `gui/fake/fake_model.c` is the made-up library used by both the
+  simulator and the board until the SD/MP3/Bluetooth backends exist.
+- `gui/sim`: headless PC simulator, `make` writes `shots/*.png` + `shots/hoja.png`. Review UI changes here first.
+- `player/`: board firmware (ST7789 over SPI1 48 MHz + DMA2 Stream3, GT911 bit-banged I2C, USB DFU/bridge from
+  `common/`). `make flash` is button-free. Flash budget 384 KB (sector 7 reserved); at -O2 it is ~287 KB.
+- Fonts (`gui/fonts`, uncompressed for speed): Noto Sans Latin-1 + DejaVu hearts, falling back to Font Awesome
+  icon fonts `sym_*` that contain only the LV_SYMBOL_* used by ui.c. Using a new symbol means regenerating them
+  (command in each file's "Opts:" header). Montserrat fonts are disabled.
+- Next steps not done yet: FatFS + SDIO, MP3 decode, I2S to the ESP32, a UART command protocol to the ESP32
+  for scanning/connecting headphones, cover art from the SD.
+
 ## Hardware bring-up facts
 
 - USB-C D+/D- go to the STM32 only (USB FS). The ESP32 is programmed through the STM32 (bridge mode).
