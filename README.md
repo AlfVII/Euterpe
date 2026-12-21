@@ -18,7 +18,7 @@ Reproductor de música para cascos Bluetooth, 90 × 60 × 19 mm con carcasa, pan
 | 3,3 V | TPS63031 buck-boost | C15516 |
 | USB | USB-C HRO TYPE-C-31-M-12 + USBLC6 | C165948 / C7519 |
 | Pantalla | 2,8" IPS 240×320 ST7789V (SPI) + táctil capacitivo GT911 (I2C), FPC 18p + 6p a 0,5 mm (conectores Hirose FH12) | C506792 / C202118 |
-| Batería | LiPo 3,7 V 1000 mAh 603450 con protección, conector JST PH 2.0 | (aparte) |
+| Batería | EEMB LP603449 (3,7 V 1100 mAh, 51 × 34,5 × 6,3 mm, PCM, JST PH 2.0), Amazon B08FD39Y5R. Hueco de la carcasa 52,4 × 36 mm (también vale una 603450/503450 genérica) | (aparte) |
 
 Audio: STM32 lee el MP3 de la microSD → lo decodifica → I2S → ESP32 → Bluetooth → cascos.
 
