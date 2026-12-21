@@ -222,7 +222,7 @@ for hx, hy in HOLES:                                                       # pos
 back += cyl(3.2, 31.0, 1.8, Z_BACK_IN - 0.1, Z_SPLIT)                      # apoyo PCB lado izquierdo
 back += cyl(42.0, 52.2, 1.4, Z_BACK_IN - 0.1, Z_SPLIT)                     # apoyo PCB abajo
 # marco que sujeta la bateria
-b = BATTERY
+b = dict(BATTERY, w=51.6, h=35.2)   # hueco 52,4 x 36 mm: vale para 603450 generica y EEMB LP603449 (51 x 34,5 x 6,3)
 frame = prism(rrect(b['w'] + 3.0, b['h'] + 3.0, 1.5, b['cx'], b['cy']), Z_BACK_IN - 0.1, Z_BACK_IN + 4.0) - \
         prism(rrect(b['w'] + 0.8, b['h'] + 0.8, 0.8, b['cx'], b['cy']), Z_BACK_IN - 1, Z_BACK_IN + 5)
 frame -= box(b['cx'] + b['w'] / 2 - 2, b['cy'] - 6, Z_BACK_IN - 1, b['cx'] + b['w'] / 2 + 3, b['cy'] + 6, 0)   # salida cables
