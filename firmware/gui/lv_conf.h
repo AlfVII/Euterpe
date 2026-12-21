@@ -779,7 +779,7 @@
 #define LV_USE_FLOAT 0
 
 /** Bind widgets to subject variables so they update automatically when the value changes. */
-#define LV_USE_OBSERVER 1
+#define LV_USE_OBSERVER 0
 
 /** Look up strings by ID for the selected language with lv_translation_get(). */
 #define LV_USE_TRANSLATION 0
@@ -2094,11 +2094,7 @@
 /** Periodically collect CPU, FPS and memory statistics and optionally show them in an
  *  on-screen overlay.
  */
-#if defined(__ARM_ARCH)
-    #define LV_USE_SYSMON 1   /* placa: FPS y CPU en pantalla (medir rendimiento) */
-#else
-    #define LV_USE_SYSMON 0
-#endif
+#define LV_USE_SYSMON 0   /* 1 = FPS y CPU en pantalla (para medir rendimiento; necesita LV_USE_OBSERVER) */
 
 #if LV_USE_SYSMON
 /** The port provides `lv_os_get_proc_idle_percent` a per-process idle percentage
