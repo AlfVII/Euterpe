@@ -78,7 +78,9 @@ Any new firmware should keep `usb_dfu_rt.c` so the button-free flow keeps workin
   "armour" theme, Spotify-like tabs (Inicio/Biblioteca/Favoritos/Cascos) + mini player + Reproduciendo. It reads
   and drives everything through `gui/ui/model.h`; `gui/fake/fake_model.c` is the made-up library used by both the
   simulator and the board until the SD/MP3/Bluetooth backends exist.
-- `gui/sim`: headless PC simulator, `make` writes `shots/*.png` + `shots/hoja.png`. Review UI changes here first.
+- `gui/sim`: PC simulator. `make` (headless) writes `shots/*.png` + `shots/hoja.png`: review UI changes here
+  first. `make ventana [ZOOM=1..4]` opens the interactive emulator (`ventana.c`, plain Xlib, shown through WSLg;
+  the mouse is the finger, Esc/q quits).
 - `player/`: board firmware (ST7789 over SPI1 48 MHz + DMA2 Stream3, GT911 bit-banged I2C, USB DFU/bridge from
   `common/`). `make flash` is button-free. Flash budget 384 KB (sector 7 reserved); at -O2 it is ~287 KB.
 - Fonts (`gui/fonts`, uncompressed for speed): Noto Sans Latin-1 + DejaVu hearts, falling back to Font Awesome

@@ -44,7 +44,7 @@ static lv_obj_t *box(lv_obj_t *parent)
 {
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -106,7 +106,7 @@ static lv_obj_t *cover(lv_obj_t *parent, int album, int size)
     lv_obj_t *c = box(parent);
     lv_obj_set_size(c, size, size);
     lv_obj_set_style_radius(c, size >= 80 ? 6 : 3, 0);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(c, false);
     if (a->cover) {
         lv_obj_set_style_clip_corner(c, true, 0);     /* recortar esquinas cuesta: solo con imagen */
         lv_obj_t *img = lv_image_create(c);
@@ -143,7 +143,7 @@ static void fmt_time(char *b, int s) { lv_snprintf(b, 8, "%d:%02d", s / 60, s % 
 static lv_obj_t *round_button(lv_obj_t *parent, int size, const char *sym, bool filled)
 {
     lv_obj_t *b = box(parent);
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(b, true);
     lv_obj_set_size(b, size, size);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
     if (filled) {
@@ -211,7 +211,7 @@ static lv_obj_t *section_title(lv_obj_t *parent, const char *txt)
 static lv_obj_t *heart_button(lv_obj_t *parent, int song, const lv_font_t *font)
 {
     lv_obj_t *b = box(parent);
-    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(b, true);
     lv_obj_set_size(b, 30, 30);
     lv_obj_set_ext_click_area(b, 6);
     bool f = lib_is_fav(song);
@@ -225,7 +225,7 @@ static lv_obj_t *heart_button(lv_obj_t *parent, int song, const lv_font_t *font)
 static lv_obj_t *row(lv_obj_t *parent, int album, const char *title, const char *sub, int song, bool playing)
 {
     lv_obj_t *r = box(parent);
-    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(r, true);
     lv_obj_set_size(r, LV_PCT(100), 48);
     lv_obj_set_style_radius(r, 4, 0);
     lv_obj_set_style_bg_color(r, lv_color_hex(0x262B30), LV_STATE_PRESSED);
@@ -249,7 +249,7 @@ static lv_obj_t *row(lv_obj_t *parent, int album, const char *title, const char 
 static lv_obj_t *scroll_column(void)
 {
     lv_obj_t *col = box(content);
-    lv_obj_add_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(col, true);
     lv_obj_set_scrollbar_mode(col, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_set_size(col, W, LV_PCT(100));
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
@@ -276,7 +276,7 @@ static void build_home(void)
         int a = lib_recent_album(k);
         if (a < 0) break;
         lv_obj_t *t = box(grid);
-        lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(t, true);
         lv_obj_set_size(t, 109, 36);
         card_style(t, 4);
         lv_obj_t *c = cover(t, a, 30);
@@ -289,7 +289,7 @@ static void build_home(void)
 
     section_title(col, "Tus \xC3\xA1lbumes");
     lv_obj_t *strip = box(col);
-    lv_obj_add_flag(strip, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(strip, true);
     lv_obj_set_scroll_dir(strip, LV_DIR_HOR);
     lv_obj_set_scrollbar_mode(strip, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_size(strip, LV_PCT(100), 120);
@@ -297,7 +297,7 @@ static void build_home(void)
     lv_obj_set_style_pad_column(strip, 8, 0);
     for (int a = 0; a < lib_album_count(); a++) {
         lv_obj_t *it = box(strip);
-        lv_obj_add_flag(it, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(it, true);
         lv_obj_set_size(it, 88, 120);
         lv_obj_t *c = cover(it, a, 88);
         lv_obj_align(c, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -317,7 +317,7 @@ static void build_album(int a)
     const player_t *p = player_get();
     lv_obj_t *col = scroll_column();
     lv_obj_t *back = label(col, &noto_b16, C_TEXT2, LV_SYMBOL_LEFT "  Atr\xC3\xA1s");
-    lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(back, true);
     lv_obj_set_ext_click_area(back, 8);
     lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
 
@@ -342,7 +342,7 @@ static void build_album(int a)
         const song_t *so = lib_song(sidx);
         bool cur = p->song == sidx;
         lv_obj_t *r = box(col);
-        lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(r, true);
         lv_obj_set_size(r, LV_PCT(100), 36);
         lv_obj_set_style_bg_color(r, lv_color_hex(0x262B30), LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
@@ -364,7 +364,7 @@ static void build_album(int a)
 static lv_obj_t *chip(lv_obj_t *parent, const char *txt, bool on, int view)
 {
     lv_obj_t *c = box(parent);
-    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(c, true);
     lv_obj_set_size(c, LV_SIZE_CONTENT, 26);
     lv_obj_set_style_pad_hor(c, 10, 0);
     lv_obj_set_style_radius(c, 13, 0);
@@ -500,7 +500,7 @@ static void build_bt(void)
     lv_obj_t *l2 = label(cardo, &noto_12, st == BT_CONNECTED ? C_GREEN : C_TEXT2, t2);
     lv_obj_align(l2, LV_ALIGN_TOP_LEFT, 44, 34);
     lv_obj_t *btn = box(cardo);
-    lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(btn, true);
     lv_obj_set_size(btn, 58, 28);
     lv_obj_set_style_radius(btn, 14, 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
@@ -515,7 +515,7 @@ static void build_bt(void)
     for (int i = 0; i < bt_dev_count(); i++) {
         const bt_dev_t *d = bt_dev(i);
         lv_obj_t *r = box(col);
-        lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(r, true);
         lv_obj_set_size(r, LV_PCT(100), 40);
         card_style(r, 4);
         lv_obj_t *i1 = label(r, &noto_b16, d->known ? C_GREEN : C_TEXT2, d->known ? "\xE2\x98\x85" : LV_SYMBOL_AUDIO);
@@ -552,7 +552,7 @@ static void build_content(void)
         lv_obj_t *ic = lv_obj_get_child(nav_btn[i], 0), *tx = lv_obj_get_child(nav_btn[i], 1), *bar = lv_obj_get_child(nav_btn[i], 2);
         lv_obj_set_style_text_color(ic, lv_color_hex(on ? C_GREEN : C_TEXT2), 0);
         lv_obj_set_style_text_color(tx, lv_color_hex(on ? C_TEXT : C_TEXT2), 0);
-        if (on) lv_obj_remove_flag(bar, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+        if (on) lv_obj_set_hidden(bar, false); else lv_obj_set_hidden(bar, true);
     }
 }
 
@@ -572,7 +572,7 @@ static void build_status(void)
 static void build_mini(void)
 {
     mini = box(scr);
-    lv_obj_add_flag(mini, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(mini, true);
     lv_obj_set_size(mini, W - 8, MINI_H - 4);
     lv_obj_align(mini, LV_ALIGN_BOTTOM_MID, 0, -NAV_H - 2);
     card_style(mini, 6);
@@ -610,7 +610,7 @@ static void build_nav(void)
     rivet(nav, LV_ALIGN_BOTTOM_LEFT, 3, -4); rivet(nav, LV_ALIGN_BOTTOM_RIGHT, -3, -4);
     for (int i = 0; i < 4; i++) {
         lv_obj_t *b = box(nav);
-        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_clickable(b, true);
         lv_obj_set_size(b, 59, NAV_H);
         lv_obj_set_pos(b, 2 + i * 59, 0);
         lv_obj_t *ic = label(b, i == 2 ? &noto_b16 : &sym_16, C_TEXT2, icons[i]);
@@ -636,11 +636,11 @@ static void build_now_playing(void)
     lv_obj_set_style_bg_color(np, lv_color_hex(0x203A2A), 0);
     lv_obj_set_style_bg_grad_color(np, lv_color_hex(C_BG_BOT), 0);
     lv_obj_set_style_bg_grad_dir(np, LV_GRAD_DIR_VER, 0);
-    lv_obj_add_flag(np, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(np, LV_OBJ_FLAG_CLICKABLE);       /* que no pase el toque a lo de debajo */
+    lv_obj_set_hidden(np, true);
+    lv_obj_set_clickable(np, true);       /* que no pase el toque a lo de debajo */
 
     lv_obj_t *down = label(np, &sym_16, C_TEXT, LV_SYMBOL_DOWN);
-    lv_obj_add_flag(down, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(down, true);
     lv_obj_set_ext_click_area(down, 12);
     lv_obj_align(down, LV_ALIGN_TOP_LEFT, 12, 10);
     lv_obj_add_event_cb(down, on_close_np, LV_EVENT_CLICKED, NULL);
@@ -737,7 +737,7 @@ static void np_refresh(bool full)
 void ui_init(void)
 {
     scr = lv_screen_active();
-    lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(scr, false);
     lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG_TOP), 0);
     lv_obj_set_style_bg_grad_color(scr, lv_color_hex(C_BG_BOT), 0);
     lv_obj_set_style_bg_grad_dir(scr, LV_GRAD_DIR_VER, 0);
@@ -771,7 +771,7 @@ void ui_refresh(void)
     bool has = p->song >= 0;
     lv_obj_set_height(content, H - STATUS_H - NAV_H - (has ? MINI_H : 0));
     if (has) {
-        lv_obj_remove_flag(mini, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(mini, false);
         const song_t *s = lib_song(p->song);
         if (shown_song != p->song) {
             if (mini_cover) lv_obj_delete(mini_cover);
@@ -788,7 +788,7 @@ void ui_refresh(void)
         set_button_symbol(mini_play, p->playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
         np_refresh(false);
     } else {
-        lv_obj_add_flag(mini, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(mini, true);
     }
 }
 
@@ -809,6 +809,6 @@ void ui_open_album(int album)
 void ui_show_now_playing(bool show)
 {
     if (show && player_get()->song < 0) return;
-    if (show) { np_refresh(true); lv_obj_remove_flag(np, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(np); }
-    else lv_obj_add_flag(np, LV_OBJ_FLAG_HIDDEN);
+    if (show) { np_refresh(true); lv_obj_set_hidden(np, false); lv_obj_move_foreground(np); }
+    else lv_obj_set_hidden(np, true);
 }
