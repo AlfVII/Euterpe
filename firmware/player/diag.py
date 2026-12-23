@@ -15,7 +15,7 @@ print('microSD   :', SD.get(sd, sd), '| %.1f GB' % (size_mb / 1024) if sd == 100
 if sd == 100:
     print('Archivos  :', FAT.get(fat, fat))
 if sd == 100 and fat == 0:
-    print('Biblioteca: %d albumes, %d canciones, %d carpetas, %.1f s, %d reintentos de lectura, textos %d bytes%s%s' % (
+    print('Biblioteca: %d listas, %d canciones, %d carpetas, %.1f s, %d reintentos de lectura, textos %d bytes%s%s' % (
         n_alb, n_song, dirs, scan_ms / 1000, retries, pool, ' | DEMASIADAS (limite)' if flags & 1 else '',
         ' | SIN SITIO PARA TEXTOS' if flags & 2 else ''))
 print('Bateria   : %.2f V | %s | %s' % (vbat / 1000, 'cargando' if chg else 'no carga', 'USB enchufado' if usb else 'sin USB'))
@@ -23,7 +23,7 @@ o = 56
 for i in range(6):
     t, a, n = struct.unpack('<40s28sI', d[o:o + 72]); o += 72
     if t[0]:
-        print('  album %d: "%s" - %s (%d canciones)' % (i, s(t), s(a) or '?', n))
+        print('  lista %d: "%s" - %s (%d canciones)' % (i, s(t), s(a) or '?', n))
 for i in range(8):
     t, dur, al = struct.unpack('<44sII', d[o:o + 52]); o += 52
     if t[0]:

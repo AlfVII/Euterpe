@@ -243,7 +243,8 @@ static void scan_album(const dir_t *d)
         if (!alb_title && m.album[0]) alb_title = pool_add(m.album, -1);
         if (!alb_artist && m.artist[0]) alb_artist = pool_add(m.artist, -1);
     }
-    al->title = alb_title ? alb_title : d->name;
+    al->title = d->name;                               /* la lista se llama como su carpeta */
+    (void)alb_title;
     al->artist = alb_artist ? alb_artist : "";
     al->first_song = first;
     al->n_songs = n_songs - first;

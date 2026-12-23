@@ -246,22 +246,62 @@ static lv_obj_t *row(lv_obj_t *parent, int album, const char *title, const char 
     return r;
 }
 
-/* Las listas crean ~6 objetos por fila y la memoria de LVGL es fija (LV_MEM_SIZE): con muchas canciones se
- * agotaba y la placa se colgaba. Se dejan de crear filas al quedar poca memoria y se avisa de cuantas faltan. */
-static bool room(void)
+/* Lista virtual: las filas se crean solo para lo que se ve. Hay VK huecos fijos dentro de un contenedor tan alto
+ * como la lista entera; al desplazarse, cada hueco que sale de la vista se vacia y se rellena con la fila que
+ * entra (fila i -> hueco i % VK). Asi la memoria de LVGL no depende del numero de canciones (antes se agotaba
+ * con un album de 79). */
+#define VK 14
+static struct {
+    lv_obj_t *col, *holder;
+    int n, h;
+    int idx[VK];
+    lv_obj_t *slot[VK];
+    void (*build)(lv_obj_t *slot, int i);
+} vl;
+static int16_t vidx[1000];                             /* indice de la fila -> cancion/lista, cuando hace falta */
+
+static void vl_update(void)
 {
-    lv_mem_monitor_t m;
-    lv_mem_monitor(&m);
-    return m.free_biggest_size > 24 * 1024;
+    if (!vl.holder) return;
+    lv_area_t ca, ha;
+    lv_obj_get_coords(vl.col, &ca);
+    lv_obj_get_coords(vl.holder, &ha);
+    int first = (ca.y1 - ha.y1) / vl.h - 2;
+    if (first < 0) first = 0;
+    for (int i = first; i < first + VK; i++) {
+        int s = i % VK;
+        if (vl.idx[s] == i) continue;
+        lv_obj_t *sl = vl.slot[s];
+        lv_obj_clean(sl);
+        vl.idx[s] = i;
+        if (i >= vl.n) { lv_obj_set_hidden(sl, true); continue; }
+        lv_obj_set_hidden(sl, false);
+        lv_obj_set_y(sl, i * vl.h);
+        vl.build(sl, i);
+    }
+}
+static void vl_scroll_cb(lv_event_t *e) { (void)e; vl_update(); }
+
+static void vlist(lv_obj_t *col, int n, int h, void (*build)(lv_obj_t *, int))
+{
+    vl.col = col; vl.n = n; vl.h = h; vl.build = build;
+    vl.holder = box(col);
+    lv_obj_set_size(vl.holder, LV_PCT(100), n * h);
+    for (int s = 0; s < VK; s++) {
+        vl.slot[s] = box(vl.holder);
+        lv_obj_set_size(vl.slot[s], LV_PCT(100), h);
+        lv_obj_set_hidden(vl.slot[s], true);
+        vl.idx[s] = -1;
+    }
+    lv_obj_add_event_cb(col, vl_scroll_cb, LV_EVENT_SCROLL, NULL);
+    lv_obj_update_layout(col);
+    vl_update();
 }
 
-static void more_label(lv_obj_t *col, int left)
+static const char *n_songs_txt(char *b, int n, const char *pre)
 {
-    char b[48];
-    lv_snprintf(b, sizeof b, "\xE2\x80\xA6 y %d m\xC3\xA1s", left);
-    lv_obj_t *l = label(col, &noto_12, C_TEXT2, b);
-    lv_obj_set_width(l, LV_PCT(100));
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_snprintf(b, 48, "%s%d %s", pre, n, n == 1 ? "canci\xC3\xB3n" : "canciones");
+    return b;
 }
 
 static lv_obj_t *scroll_column(void)
@@ -305,7 +345,7 @@ static void build_home(void)
         lv_obj_add_event_cb(t, on_open_album, LV_EVENT_CLICKED, (void *)(intptr_t)a);
     }
 
-    section_title(col, "Tus \xC3\xA1lbumes");
+    section_title(col, "Tus listas");
     lv_obj_t *strip = box(col);
     lv_obj_set_scrollable(strip, true);
     lv_obj_set_scroll_dir(strip, LV_DIR_HOR);
@@ -314,7 +354,7 @@ static void build_home(void)
     lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(strip, 8, 0);
     for (int a = 0; a < lib_album_count(); a++) {
-        if (!room()) { more_label(strip, lib_album_count() - a); break; }
+        if (a >= 30) break;                            /* la tira no es virtual: las demas, en Biblioteca */
         lv_obj_t *it = box(strip);
         lv_obj_set_clickable(it, true);
         lv_obj_set_size(it, 88, 120);
@@ -323,17 +363,45 @@ static void build_home(void)
         lv_obj_t *l = label(it, &noto_12, C_TEXT, lib_album(a)->title);
         dots(l, 88, 1);
         lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 91);
-        lv_obj_t *s = label(it, &noto_12, C_TEXT2, lib_album(a)->artist);
+        char nb[48];
+        lv_obj_t *s = label(it, &noto_12, C_TEXT2, n_songs_txt(nb, lib_album(a)->n_songs, ""));
         dots(s, 88, 1);
         lv_obj_align(s, LV_ALIGN_TOP_LEFT, 0, 105);
         lv_obj_add_event_cb(it, on_open_album, LV_EVENT_CLICKED, (void *)(intptr_t)a);
     }
 }
 
+static int vl_album;
+static void album_song_row(lv_obj_t *slot, int i)
+{
+    const album_t *al = lib_album(vl_album);
+    const player_t *p = player_get();
+    char b[16];
+    int sidx = al->first_song + i;
+    const song_t *so = lib_song(sidx);
+    bool cur = p->song == sidx;
+    lv_obj_t *r = box(slot);
+    lv_obj_set_clickable(r, true);
+    lv_obj_set_size(r, LV_PCT(100), 36);
+    lv_obj_set_style_bg_color(r, lv_color_hex(0x262B30), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_snprintf(b, sizeof b, "%d", i + 1);
+    lv_obj_t *n = label(r, &noto_12, cur ? C_GREEN : C_TEXT2, cur ? (p->playing ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_PAUSE) : b);
+    lv_obj_align(n, LV_ALIGN_LEFT_MID, 2, 0);
+    lv_obj_t *tl = label(r, &noto_14, cur ? C_GREEN : C_TEXT, so->title);
+    dots(tl, 136, 1);
+    lv_obj_align(tl, LV_ALIGN_LEFT_MID, 22, 0);
+    fmt_time(b, so->dur_s);
+    lv_obj_t *d = label(r, &noto_12, C_TEXT2, b);
+    lv_obj_align(d, LV_ALIGN_RIGHT_MID, -32, 0);
+    lv_obj_t *hb = heart_button(r, sidx, &noto_b16);
+    lv_obj_align(hb, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_add_event_cb(r, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(sidx | (QUEUE_ALBUM << 16)));
+}
+
 static void build_album(int a)
 {
     const album_t *al = lib_album(a);
-    const player_t *p = player_get();
     lv_obj_t *col = scroll_column();
     lv_obj_t *back = label(col, &noto_b16, C_TEXT2, LV_SYMBOL_LEFT "  Atr\xC3\xA1s");
     lv_obj_set_clickable(back, true);
@@ -348,7 +416,7 @@ static void build_album(int a)
     dots(t, 112, 2);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, 110, 0);
     char b[48];
-    lv_snprintf(b, sizeof b, "%s\n%u canciones", al->artist, al->n_songs);
+    n_songs_txt(b, al->n_songs, "Lista\n");
     lv_obj_t *s = label(head, &noto_12, C_TEXT2, b);
     lv_obj_set_width(s, 112);
     lv_obj_align_to(s, t, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 2);
@@ -356,29 +424,8 @@ static void build_album(int a)
     lv_obj_align(pb, LV_ALIGN_BOTTOM_RIGHT, -2, 0);
     lv_obj_add_event_cb(pb, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(al->first_song | (QUEUE_ALBUM << 16)));
 
-    for (int i = 0; i < al->n_songs; i++) {
-        if (!room()) { more_label(col, al->n_songs - i); break; }
-        int sidx = al->first_song + i;
-        const song_t *so = lib_song(sidx);
-        bool cur = p->song == sidx;
-        lv_obj_t *r = box(col);
-        lv_obj_set_clickable(r, true);
-        lv_obj_set_size(r, LV_PCT(100), 36);
-        lv_obj_set_style_bg_color(r, lv_color_hex(0x262B30), LV_STATE_PRESSED);
-        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
-        lv_snprintf(b, sizeof b, "%d", i + 1);
-        lv_obj_t *n = label(r, &noto_12, cur ? C_GREEN : C_TEXT2, cur ? (p->playing ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_PAUSE) : b);
-        lv_obj_align(n, LV_ALIGN_LEFT_MID, 2, 0);
-        lv_obj_t *tl = label(r, &noto_14, cur ? C_GREEN : C_TEXT, so->title);
-        dots(tl, 136, 1);
-        lv_obj_align(tl, LV_ALIGN_LEFT_MID, 22, 0);
-        fmt_time(b, so->dur_s);
-        lv_obj_t *d = label(r, &noto_12, C_TEXT2, b);
-        lv_obj_align(d, LV_ALIGN_RIGHT_MID, -32, 0);
-        lv_obj_t *hb = heart_button(r, sidx, &noto_b16);
-        lv_obj_align(hb, LV_ALIGN_RIGHT_MID, 0, 0);
-        lv_obj_add_event_cb(r, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(sidx | (QUEUE_ALBUM << 16)));
-    }
+    vl_album = a;
+    vlist(col, al->n_songs, 40, album_song_row);
 }
 
 static lv_obj_t *chip(lv_obj_t *parent, const char *txt, bool on, int view)
@@ -398,6 +445,33 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *txt, bool on, int view)
     return c;
 }
 
+static void list_row(lv_obj_t *slot, int a)
+{
+    const player_t *p = player_get();
+    char b[48];
+    lv_obj_t *r = row(slot, a, lib_album(a)->title, n_songs_txt(b, lib_album(a)->n_songs, "Lista \xE2\x80\xA2 "), -1,
+                      p->song >= 0 && lib_song(p->song)->album == a);
+    lv_obj_add_event_cb(r, on_open_album, LV_EVENT_CLICKED, (void *)(intptr_t)a);
+}
+static void artist_row(lv_obj_t *slot, int i)
+{
+    int a = vidx[i], n = 0;
+    char b[48];
+    for (int k = 0; k < lib_album_count(); k++) n += !strcmp(lib_album(k)->artist, lib_album(a)->artist);
+    lv_snprintf(b, sizeof b, "Artista \xE2\x80\xA2 %d %s", n, n == 1 ? "lista" : "listas");
+    lv_obj_t *r = row(slot, a, lib_album(a)->artist[0] ? lib_album(a)->artist : "Sin artista", b, -1, false);
+    lv_obj_set_style_radius(lv_obj_get_child(r, 0), LV_RADIUS_CIRCLE, 0);   /* artistas: foto redonda */
+    lv_obj_add_event_cb(r, on_open_album, LV_EVENT_CLICKED, (void *)(intptr_t)a);
+}
+static void song_row(lv_obj_t *slot, int s, queue_src_t q)
+{
+    const song_t *so = lib_song(s);
+    lv_obj_t *r = row(slot, so->album, so->title, lib_album(so->album)->title, s, player_get()->song == s);
+    lv_obj_add_event_cb(r, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(s | (q << 16)));
+}
+static void all_song_row(lv_obj_t *slot, int s) { song_row(slot, s, QUEUE_ALL); }
+static void fav_row(lv_obj_t *slot, int i) { song_row(slot, vidx[i], QUEUE_FAVS); }
+
 static void build_library(void)
 {
     lv_obj_t *col = scroll_column();
@@ -406,39 +480,19 @@ static void build_library(void)
     lv_obj_set_size(chips, LV_PCT(100), 30);
     lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(chips, 6, 0);
-    chip(chips, "\xC3\x81lbumes", lib_view == 0, 0);
+    chip(chips, "Listas", lib_view == 0, 0);
     chip(chips, "Artistas", lib_view == 1, 1);
     chip(chips, "Canciones", lib_view == 2, 2);
-    const player_t *p = player_get();
-    char b[64];
-    if (lib_view == 0) {
-        for (int a = 0; a < lib_album_count(); a++) {
-            if (!room()) { more_label(col, lib_album_count() - a); break; }
-            lv_snprintf(b, sizeof b, "\xC3\x81lbum \xE2\x80\xA2 %s", lib_album(a)->artist);
-            lv_obj_t *r = row(col, a, lib_album(a)->title, b, -1, p->song >= 0 && lib_song(p->song)->album == a);
-            lv_obj_add_event_cb(r, on_open_album, LV_EVENT_CLICKED, (void *)(intptr_t)a);
-        }
-    } else if (lib_view == 1) {                         /* un artista = su primer album; sin duplicados */
+    if (lib_view == 0) vlist(col, lib_album_count(), 52, list_row);
+    else if (lib_view == 1) {                          /* un artista = su primera lista; sin duplicados */
+        int n = 0;
         for (int a = 0; a < lib_album_count(); a++) {
             int dup = 0;
             for (int k = 0; k < a; k++) dup |= !strcmp(lib_album(k)->artist, lib_album(a)->artist);
-            if (dup) continue;
-            if (!room()) { more_label(col, lib_album_count() - a); break; }
-            int n = 0;
-            for (int k = 0; k < lib_album_count(); k++) n += !strcmp(lib_album(k)->artist, lib_album(a)->artist);
-            lv_snprintf(b, sizeof b, "Artista \xE2\x80\xA2 %d %s", n, n == 1 ? "\xC3\xA1lbum" : "\xC3\xA1lbumes");
-            lv_obj_t *r = row(col, a, lib_album(a)->artist, b, -1, false);
-            lv_obj_set_style_radius(lv_obj_get_child(r, 0), LV_RADIUS_CIRCLE, 0);   /* artistas: foto redonda */
-            lv_obj_add_event_cb(r, on_open_album, LV_EVENT_CLICKED, (void *)(intptr_t)a);
+            if (!dup) vidx[n++] = a;
         }
-    } else {
-        for (int s = 0; s < lib_song_count(); s++) {
-            if (!room()) { more_label(col, lib_song_count() - s); break; }
-            const song_t *so = lib_song(s);
-            lv_obj_t *r = row(col, so->album, so->title, lib_album(so->album)->artist, s, p->song == s);
-            lv_obj_add_event_cb(r, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(s | (QUEUE_ALL << 16)));
-        }
-    }
+        vlist(col, n, 52, artist_row);
+    } else vlist(col, lib_song_count(), 52, all_song_row);
 }
 
 static void build_favs(void)
@@ -472,16 +526,9 @@ static void build_favs(void)
         lv_obj_align(pb, LV_ALIGN_RIGHT_MID, -14, 0);
         lv_obj_add_event_cb(pb, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(first | (QUEUE_FAVS << 16)));
     }
-    const player_t *p = player_get();
-    int shown = 0;
-    for (int k = 0; k < lib_song_count(); k++) {
-        if (!lib_is_fav(k)) continue;
-        if (!room()) { more_label(col, n - shown); break; }
-        shown++;
-        const song_t *so = lib_song(k);
-        lv_obj_t *r = row(col, so->album, so->title, lib_album(so->album)->artist, k, p->song == k);
-        lv_obj_add_event_cb(r, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(k | (QUEUE_FAVS << 16)));
-    }
+    int nf = 0;
+    for (int k = 0; k < lib_song_count() && nf < (int)(sizeof vidx / sizeof vidx[0]); k++) if (lib_is_fav(k)) vidx[nf++] = k;
+    vlist(col, nf, 52, fav_row);
     if (!n) {
         lv_obj_t *e = label(col, &noto_14, C_TEXT2, "Pulsa \xE2\x99\xA1 en una canci\xC3\xB3n para guardarla aqu\xC3\xAD.");
         lv_label_set_long_mode(e, LV_LABEL_LONG_MODE_WRAP);
@@ -565,6 +612,12 @@ static void build_bt(void)
 
 static void build_content(void)
 {
+    static int last_key = -1;
+    int key = cur_album >= 0 ? 100000 + cur_album : (int)cur_tab * 10 + lib_view;
+    lv_obj_t *old = lv_obj_get_child(content, 0);
+    int keep = (key == last_key && old) ? lv_obj_get_scroll_y(old) : 0;
+    last_key = key;
+    vl.holder = NULL;
     lv_obj_clean(content);
     if (cur_album >= 0) build_album(cur_album);
     else switch (cur_tab) {
@@ -573,6 +626,8 @@ static void build_content(void)
     case TAB_FAVS: build_favs(); break;
     case TAB_BT: build_bt(); break;
     }
+    lv_obj_t *col = lv_obj_get_child(content, 0);
+    if (keep && col) { lv_obj_update_layout(col); lv_obj_scroll_to_y(col, keep, LV_ANIM_OFF); vl_update(); }
     for (int i = 0; i < 4; i++) {
         bool on = (int)cur_tab == i;
         lv_obj_t *ic = lv_obj_get_child(nav_btn[i], 0), *tx = lv_obj_get_child(nav_btn[i], 1), *bar = lv_obj_get_child(nav_btn[i], 2);

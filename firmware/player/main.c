@@ -67,7 +67,7 @@ static void show_disk_screen(void)
     lv_obj_set_style_bg_grad_dir(scr, LV_GRAD_DIR_NONE, 0);
     text(scr, &noto_b22, 0xFFFFFF, "Conectado al ordenador", 40);
     text(scr, &noto_14, 0xD8DCE3, "La microSD aparece en el PC como un disco nuevo. "
-         "Copia la m\u00fasica alli: cada carpeta es un \u00e1lbum.", 90);
+         "Copia la m\u00fasica alli: cada carpeta es una lista.", 90);
     text(scr, &noto_14, 0x9AA3AF, "Cuando termines, expulsa el disco en el PC o desenchufa el cable.", 170);
     disk_act = text(scr, &noto_b16, 0x1ED760, "", 215);
     lv_obj_t *b = lv_button_create(scr);
