@@ -10,3 +10,4 @@ fp-info-cache
 # rutado: solo la placa final
 rutado/*
 !rutado/Euterpe_FINAL_rutado.kicad_pcb
+firmware/player/diag.bin
