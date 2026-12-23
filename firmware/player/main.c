@@ -30,11 +30,94 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     lcd_draw_async(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px, flush_done);
 }
 
+/* ---------------------------------------------------------------- pantalla y energia
+ * - la pantalla se apaga sola tras SCREEN_OFF_MS sin tocarla ni pulsar botones (retroiluminacion + reposo del
+ *   ST7789); con ella apagada no se dibuja nada y la CPU duerme entre interrupciones (WFI)
+ * - tocar la pantalla o cualquier boton la enciende (ese primer toque no pulsa nada)
+ * - boton de encendido: pulsacion corta = pantalla si/no; larga (2,5 s) = apagar (suelta PWR_HOLD)
+ * - VOL+/VOL-: volumen (aun sin audio)
+ * - el ESP32 queda en reset mientras no haya Bluetooth de verdad (era lo que mas gastaba) */
+#define SCREEN_OFF_MS 30000
+static bool screen_on = true, swallow_touch;
+static uint32_t last_activity;
+
+static void screen_set(bool on)
+{
+    if (on == screen_on) return;
+    screen_on = on;
+    if (on) {
+        lcd_sleep(false);
+        lv_obj_invalidate(lv_screen_active());
+        lv_timer_handler();                            /* primer fotograma antes de dar luz */
+        lcd_backlight(true);
+    } else {
+        lcd_backlight(false);
+        lcd_sleep(true);
+    }
+    last_activity = board_ms;
+}
+
+static void activity(void)
+{
+    last_activity = board_ms;
+    if (!screen_on) screen_set(true);
+}
+
+static void power_off(void)
+{
+    lcd_backlight(false);
+    lcd_sleep(true);
+    pin_set(GPIOC, 0, 0);                              /* ESP32 en reset */
+    pin_set(GPIOC, 2, 0);                              /* PWR_HOLD: con bateria se apaga al soltar el boton */
+    /* con el USB enchufado sigue con corriente: esperar a soltar y a otra pulsacion para volver a arrancar */
+    while (pin_get(GPIOA, 0)) { watchdog_kick(); __asm volatile ("wfi"); }
+    delay_ms(50);
+    for (;;) {
+        watchdog_kick();
+        if (pin_get(GPIOA, 0)) REG(0xE000ED0C) = 0x05FA0004;   /* reiniciar = encender */
+        __asm volatile ("wfi");
+    }
+}
+
+static void buttons_tick(void)
+{
+    static uint32_t t_down, t_vol;
+    static bool armed, down, long_done;                /* armed: no hacer caso hasta soltar el del arranque */
+    bool b = pin_get(GPIOA, 0);
+    if (!b) { if (down && !long_done && armed && board_ms - t_down > 30) { if (screen_on) screen_set(false); else activity(); }
+              armed = true; down = false; long_done = false; }
+    else if (!down) { down = true; t_down = board_ms; }
+    else if (armed && !long_done && board_ms - t_down > 2500) {
+        long_done = true;
+        lcd_backlight(true);
+        lv_obj_t *m = lv_obj_create(lv_layer_top());
+        lv_obj_set_size(m, W, H);
+        lv_obj_set_style_bg_color(m, lv_color_hex(0x000000), 0);
+        lv_obj_t *l = lv_label_create(m);
+        lv_label_set_text(l, "Apagando...");
+        lv_obj_set_style_text_color(l, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_center(l);
+        if (!screen_on) { lcd_sleep(false); screen_on = true; }
+        for (int i = 0; i < 10; i++) { lv_timer_handler(); delay_ms(30); }
+        delay_ms(600);
+        power_off();
+    }
+    bool up = !pin_get(GPIOC, 3), dn = !pin_get(GPIOC, 6);
+    if ((up || dn) && board_ms - t_vol > 200) {        /* repite cada 200 ms mientras se mantiene */
+        t_vol = board_ms;
+        bool was_off = !screen_on;
+        activity();
+        if (!was_off) player_set_volume(player_get()->volume + (up ? 5 : -5));
+    }
+}
+
 static void read_touch(lv_indev_t *in, lv_indev_data_t *data)
 {
     (void)in;
     int16_t x, y;
     bool down = touch_read(&x, &y);
+    if (down) last_activity = board_ms;
+    if (swallow_touch) { if (!down) swallow_touch = false; down = false; }   /* el toque que encendio la pantalla */
     data->point.x = x;
     data->point.y = y;
     data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
@@ -105,6 +188,9 @@ int main(void)
     board_init();
     watchdog_start();
     esp32_uart_init();
+    pin_set(GPIOC, 0, 0);                              /* ESP32 en reset hasta que haya Bluetooth (el puente USB lo
+                                                          suelta si un programa abre el puerto con DTR/RTS) */
+    pin_pull(GPIOC, 3, PULL_UP); pin_pull(GPIOC, 6, PULL_UP);   /* VOL+, VOL- */
     if (board_hse_ok) { usb_init(); usb_bridge_start(); }
 
     lcd_init();
@@ -142,10 +228,18 @@ int main(void)
 
     uint32_t t_sec = board_ms, t_ui = board_ms, t_diag = board_ms;
     bool diag_done = false;
-    uint32_t t_lv = board_ms;
+    uint32_t t_lv = board_ms, t_poll = board_ms;
+    last_activity = board_ms;
     for (;;) {
         watchdog_kick();
         msc_poll();
+        buttons_tick();
+        if (screen_on && board_ms - last_activity > SCREEN_OFF_MS) screen_set(false);
+        if (!screen_on && board_ms - t_poll >= 60) {   /* con la pantalla apagada, mirar el tactil a mano */
+            t_poll = board_ms;
+            int16_t x, y;
+            if (touch_read(&x, &y)) { swallow_touch = true; activity(); }
+        }
         if (!disk_mode && msc_in_use()) { disk_mode = true; show_disk_screen(); }
         if (disk_mode && (msc_ejected() || usb_suspended || !power_usb())) {
             disk_mode = false;
@@ -153,11 +247,18 @@ int main(void)
             scan_and_show_player();
         }
         if (disk_mode) {                               /* atender el USB primero; la pantalla, de vez en cuando */
-            if (board_ms - t_lv >= 40) {
+            if (msc_last_io_ms() > last_activity && board_ms - msc_last_io_ms() < 100) last_activity = board_ms;
+            if (screen_on && board_ms - t_lv >= 40) {
                 t_lv = board_ms;
                 lv_label_set_text(disk_act, board_ms - msc_last_io_ms() < 300 ? "Copiando..." : "");
                 lv_timer_handler();
             }
+            continue;
+        }
+        if (!screen_on) {                              /* sin dibujar: solo el segundero, y dormir */
+            if (board_ms - t_sec >= 1000) { t_sec += 1000; model_tick_1s(); }
+            if (!diag_done && board_ms - t_diag >= 8000) { diag_done = true; diag_save(); }
+            __asm volatile ("wfi");
             continue;
         }
         uint32_t wait = lv_timer_handler();
@@ -166,5 +267,6 @@ int main(void)
         /* el borrado de flash para el resumen para la CPU ~1 s: hacerlo cuando el USB ya esta enumerado */
         if (!diag_done && board_ms - t_diag >= 8000) { diag_done = true; diag_save(); }
         (void)wait;
+        __asm volatile ("wfi");                        /* hasta la siguiente interrupcion (SysTick: 1 ms) */
     }
 }

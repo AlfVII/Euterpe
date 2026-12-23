@@ -97,3 +97,11 @@ void DMA2_Stream3_IRQHandler(void)
         if (done_cb) done_cb();
     }
 }
+
+/* modo reposo del ST7789 (SLPIN/SLPOUT): conserva la imagen y gasta casi nada */
+void lcd_sleep(bool sleep)
+{
+    while (busy) {}
+    cmd(sleep ? 0x10 : 0x11);
+    delay_ms(sleep ? 5 : 120);
+}

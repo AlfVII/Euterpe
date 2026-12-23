@@ -49,3 +49,8 @@ void model_library_changed(void)
 {
     P.song = -1; P.playing = false; P.pos_s = 0;
 }
+
+void player_set_volume(int v)
+{
+    P.volume = v < 0 ? 0 : v > 100 ? 100 : v;
+}
