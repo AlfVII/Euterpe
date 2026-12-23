@@ -17,6 +17,7 @@ typedef struct {
     uint32_t vbat_mv, charging, usb;
     struct { char title[40], artist[28]; uint32_t n_songs; } album[6];
     struct { char title[44]; uint32_t dur_s, album; } song[8];
+    uint32_t rst_watchdog, rst_fault, fault_pc, fault_lr;  /* motivo del reinicio anterior */
 } diag_t;
 static diag_t D;
 
@@ -32,6 +33,8 @@ void diag_save(void)
     D.scan_ms = s->scan_ms; D.retries = s->read_retries; D.pool_used = s->pool_used;
     D.flags = s->too_many | (s->pool_full << 1);
     D.vbat_mv = power_vbat_mv(); D.charging = power_charging(); D.usb = power_usb();
+    D.rst_watchdog = board_reset.watchdog; D.rst_fault = board_reset.fault;
+    D.fault_pc = board_reset.fault_pc; D.fault_lr = board_reset.fault_lr;
     for (int i = 0; i < 6 && i < lib_album_count(); i++) {
         copy(D.album[i].title, lib_album(i)->title, sizeof D.album[i].title);
         copy(D.album[i].artist, lib_album(i)->artist, sizeof D.album[i].artist);
@@ -48,9 +51,11 @@ void diag_save(void)
     FLASH_KEYR = 0x45670123; FLASH_KEYR = 0xCDEF89AB;
     flash_wait();
     FLASH_SR = 0xF3;
+    watchdog_kick();                                   /* el borrado del sector tarda ~1-2 s */
     FLASH_CR = (1u << 1) | (7u << 3) | (2u << 8);      /* SER, sector 7, x32 */
     FLASH_CR |= 1u << 16;                              /* STRT */
     flash_wait();
+    watchdog_kick();
     FLASH_CR = (1u << 0) | (2u << 8);                  /* PG, x32 */
     const uint32_t *w = (const uint32_t *)&D;
     for (unsigned i = 0; i < sizeof D / 4; i++) { REG(DIAG_ADDR + 4 * i) = w[i]; flash_wait(); }

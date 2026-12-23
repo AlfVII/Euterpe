@@ -22,6 +22,12 @@ extern bool board_hse_ok;
 
 void board_init(void);                  /* reloj, SysTick 1 ms, contador de ciclos, PWR_HOLD alto */
 void delay_ms(uint32_t ms);
+/* watchdog (IWDG, ~8 s): si el programa se cuelga, la placa se reinicia sola */
+void watchdog_start(void);
+void watchdog_kick(void);
+/* motivo del ultimo reinicio, leido una vez al arrancar: */
+typedef struct { uint32_t watchdog, fault, fault_pc, fault_lr; } reset_info_t;
+extern reset_info_t board_reset;
 void delay_us(uint32_t us);
 void pin_mode(uint32_t port, int pin, int mode);
 void pin_pull(uint32_t port, int pin, int pull);

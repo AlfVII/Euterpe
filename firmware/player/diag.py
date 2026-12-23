@@ -28,3 +28,8 @@ for i in range(8):
     t, dur, al = struct.unpack('<44sII', d[o:o + 52]); o += 52
     if t[0]:
         print('  cancion %d: "%s" %d:%02d (album %d)' % (i, s(t), dur // 60, dur % 60, al))
+if len(d) >= o + 16:
+    wd, fl, pc, lr = struct.unpack('<4I', d[o:o + 16])
+    if wd != 0xFFFFFFFF:
+        print('Reinicio  :', 'POR FALLO GRAVE en PC=%08X LR=%08X (arm-none-eabi-addr2line -e player.elf %08X)' % (pc, lr, pc)
+              if fl else 'POR WATCHDOG (programa colgado)' if wd else 'normal')

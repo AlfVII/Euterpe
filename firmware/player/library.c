@@ -199,26 +199,30 @@ static bool skip_name(const char *n)
     return n[0] == '.' || !strcmp(n, "System Volume Information") || !strncmp(n, "$RECYCLE", 8) || !strcmp(n, "LOST.DIR");
 }
 
-static void scan_dir(const dir_t *d)
+/* Un album = una carpeta de la raiz. Sus MP3 y los de sus subcarpetas (CD1, CD2...) van todos a ese album;
+ * los MP3 sueltos en la raiz no se usan. */
+static void scan_album(const dir_t *d)
 {
     fat_dir_t it;
     static fat_entry_t e;
-    static dir_t sub[64];
-    int n_sub = 0, first = n_songs;
-    if (d->cluster) fat_opendir(&it, d->cluster); else fat_root(&it);
-    while (fat_readdir(&it, &e)) {
-        if (skip_name(e.name)) continue;
-        if (e.is_dir) { if (n_sub < 64 && e.cluster) { sub[n_sub].cluster = e.cluster; sub[n_sub].name = pool_add(e.name, -1); n_sub++; } }
-        else if (ends_with_mp3(e.name) && e.size > 0 && e.cluster) {
-            if (n_songs >= MAX_SONGS) { st.too_many = 1; continue; }
-            songs[n_songs].title = pool_add(e.name, strlen(e.name) - 4);   /* de momento, el nombre sin ".mp3" */
-            files[n_songs].cluster = e.cluster; files[n_songs].size = e.size;
-            n_songs++;
+    uint32_t q[32];                                    /* carpetas pendientes de este album */
+    int nq = 0, first = n_songs;
+    q[nq++] = d->cluster;
+    for (int qi = 0; qi < nq; qi++) {
+        fat_opendir(&it, q[qi]);
+        n_dirs++;
+        while (fat_readdir(&it, &e)) {
+            if (skip_name(e.name)) continue;
+            if (e.is_dir) { if (nq < 32 && e.cluster) q[nq++] = e.cluster; }
+            else if (ends_with_mp3(e.name) && e.size > 0 && e.cluster) {
+                if (n_songs >= MAX_SONGS) { st.too_many = 1; continue; }
+                watchdog_kick();                       /* con muchas canciones la lectura tarda */
+                songs[n_songs].title = pool_add(e.name, strlen(e.name) - 4);   /* de momento, el nombre sin ".mp3" */
+                files[n_songs].cluster = e.cluster; files[n_songs].size = e.size;
+                n_songs++;
+            }
         }
     }
-    /* subcarpetas en orden natural, a la cola */
-    for (int a = 1; a < n_sub; a++) for (int b = a; b > 0 && natcmp(sub[b].name, sub[b - 1].name) < 0; b--) { dir_t t = sub[b]; sub[b] = sub[b - 1]; sub[b - 1] = t; }
-    for (int k = 0; k < n_sub && n_dirs < MAX_DIRS; k++) dirs[n_dirs++] = sub[k];
     if (n_songs == first) return;
     if (n_albums >= MAX_ALBUMS) { n_songs = first; st.too_many = 1; return; }
     /* canciones de esta carpeta en orden natural de nombre de archivo */
@@ -231,6 +235,7 @@ static void scan_dir(const dir_t *d)
     static meta_t m;
     const char *alb_title = 0, *alb_artist = 0;
     for (int s = first; s < n_songs; s++) {
+        watchdog_kick();
         read_meta(s, &m);
         if (m.title[0]) songs[s].title = pool_add(m.title, -1);
         songs[s].dur_s = m.dur_s;
@@ -259,8 +264,17 @@ void lib_scan(void)
     st.size_mb = sd_size_mb();
     st.fat = fat_mount();
     if (st.fat != FAT_OK) return;
-    dirs[n_dirs++] = (dir_t){ 0, "microSD" };
-    for (int k = 0; k < n_dirs; k++) scan_dir(&dirs[k]);
+    /* carpetas de la raiz en orden natural */
+    fat_dir_t it;
+    static fat_entry_t e;
+    int n_root = 0;
+    fat_root(&it);
+    while (fat_readdir(&it, &e))
+        if (e.is_dir && e.cluster && !skip_name(e.name) && n_root < MAX_DIRS)
+            dirs[n_root++] = (dir_t){ e.cluster, pool_add(e.name, -1) };
+    for (int a = 1; a < n_root; a++)
+        for (int b = a; b > 0 && natcmp(dirs[b].name, dirs[b - 1].name) < 0; b--) { dir_t t = dirs[b]; dirs[b] = dirs[b - 1]; dirs[b - 1] = t; }
+    for (int k = 0; k < n_root; k++) scan_album(&dirs[k]);
     st.dirs = n_dirs;
     st.scan_ms = board_ms - t0;
     st.read_retries = sd_errors();

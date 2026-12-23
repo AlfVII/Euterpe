@@ -90,6 +90,7 @@ static void scan_and_show_player(void)
     lv_obj_set_style_text_color(msg, lv_color_hex(0xD8DCE3), 0);
     lv_obj_center(msg);
     for (int i = 0; i < 20; i++) { lv_timer_handler(); delay_ms(5); }
+    watchdog_kick();
     lib_scan();
     model_library_changed();
     const lib_status_t *st = lib_status();
@@ -102,6 +103,7 @@ static void scan_and_show_player(void)
 int main(void)
 {
     board_init();
+    watchdog_start();
     esp32_uart_init();
     if (board_hse_ok) { usb_init(); usb_bridge_start(); }
 
@@ -142,6 +144,7 @@ int main(void)
     bool diag_done = false;
     uint32_t t_lv = board_ms;
     for (;;) {
+        watchdog_kick();
         msc_poll();
         if (!disk_mode && msc_in_use()) { disk_mode = true; show_disk_screen(); }
         if (disk_mode && (msc_ejected() || usb_suspended || !power_usb())) {

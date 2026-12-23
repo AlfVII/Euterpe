@@ -56,8 +56,10 @@ static bool clock_init(void)
     return true;
 }
 
+static void read_reset_cause(void);
 void board_init(void)
 {
+    read_reset_cause();
     RCC_AHB1ENR |= 0xF;                                /* GPIOA-D */
     pin_set(GPIOC, 2, 1); pin_mode(GPIOC, 2, PIN_OUT); /* PWR_HOLD: seguir encendida con bateria */
     board_hse_ok = clock_init();
@@ -100,8 +102,40 @@ void Reset_Handler(void)
     main();
     for (;;) {}
 }
-void Default_Handler(void) { for (;;) {} }
-void HardFault_Handler(void) { for (;;) {} }
+/* un fallo grave reinicia la placa en vez de dejarla colgada (y sin USB para volver a grabarla), apuntando
+ * antes donde ocurrio en los 12 bytes de RAM de arriba (no se borran al reiniciar; 0x2003FFF0 es del cargador) */
+#define FAULT_MAGIC 0xFA017ED0u
+__attribute__((used)) static void fault_save(uint32_t *sp)
+{
+    REG(0x2003FFF4) = FAULT_MAGIC; REG(0x2003FFF8) = sp[6]; REG(0x2003FFFC) = sp[5];   /* PC y LR apilados */
+    __asm volatile ("dsb");
+    REG(0xE000ED0C) = 0x05FA0004;
+    for (;;) {}
+}
+__attribute__((naked)) void HardFault_Handler(void) { __asm volatile ("mrs r0, msp\n b fault_save"); }
+__attribute__((naked)) void Default_Handler(void) { __asm volatile ("mrs r0, msp\n b fault_save"); }
+
+reset_info_t board_reset;
+static void read_reset_cause(void)
+{
+    uint32_t csr = REG(0x40023874);                    /* RCC_CSR */
+    board_reset.watchdog = (csr >> 29) & 1;            /* IWDGRSTF */
+    if (REG(0x2003FFF4) == FAULT_MAGIC) {
+        board_reset.fault = 1; board_reset.fault_pc = REG(0x2003FFF8); board_reset.fault_lr = REG(0x2003FFFC);
+    }
+    REG(0x2003FFF4) = 0;
+    REG(0x40023874) = csr | (1u << 24);                /* RMVF: borrar las banderas */
+}
+
+void watchdog_start(void)
+{
+    REG(0x40003000) = 0xCCCC;                          /* IWDG_KR: arrancar (LSI 32 kHz) */
+    REG(0x40003000) = 0x5555;                          /* acceso a PR/RLR */
+    REG(0x40003004) = 6;                               /* /256 -> 125 Hz */
+    REG(0x40003008) = 1000;                            /* 8 s */
+    REG(0x40003000) = 0xAAAA;
+}
+void watchdog_kick(void) { REG(0x40003000) = 0xAAAA; }
 
 __attribute__((section(".isr_vector"), used))
 static void (*const vectors[16 + 68])(void) = {

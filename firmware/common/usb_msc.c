@@ -279,13 +279,20 @@ void msc_poll(void)
 {
     if (!conf) { phase = P_IDLE; return; }
     if (gen != seen_gen) {                             /* reset, nueva configuracion o BOT reset: empezar de cero */
-        irq_off();
         seen_gen = gen;
-        if (DIEPCTL3 & EPENA) {                        /* abortar un IN a medias */
-            DIEPCTL3 |= SNAK | EPDIS;
-            for (volatile int i = 0; i < 20000 && (DIEPCTL3 & EPENA); i++) {}
-            GRSTCTL = (3u << 6) | (1u << 5); while (GRSTCTL & (1u << 5)) {}
+        /* abortar un IN a medias en el orden del manual (SNAK -> INEPNE -> EPDIS -> EPDISD -> vaciar FIFO),
+         * con esperas acotadas y sin cortar interrupciones: antes una espera sin limite con ellas cortadas
+         * podia dejar la placa colgada y sin USB */
+        if (DIEPCTL3 & EPENA) {
+            DIEPCTL3 |= SNAK;
+            for (volatile int i = 0; i < 50000 && !(DIEPINT3 & (1u << 6)); i++) {}
+            DIEPCTL3 |= EPDIS;
+            for (volatile int i = 0; i < 50000 && (DIEPCTL3 & EPENA); i++) {}
+            DIEPINT3 = (1u << 1) | (1u << 6);
+            GRSTCTL = (3u << 6) | (1u << 5);
+            for (volatile int i = 0; i < 50000 && (GRSTCTL & (1u << 5)); i++) {}
         }
+        irq_off();
         in_busy = false; DIEPEMPMSK &= ~(1u << 3);
         rx_ptr = (uint8_t *)cbw_buf; rx_pos = 0; rx_max = 64;   /* lo que llegue ahora es un CBW */
         phase = out_busy ? P_CBW : P_IDLE;

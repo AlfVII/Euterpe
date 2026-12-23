@@ -281,8 +281,10 @@ static void handle_setup(void)
 
 static void flush_fifos(void)
 {
-    GRSTCTL = (0x10u << 6) | (1u << 5); while (GRSTCTL & (1u << 5)) {}
-    GRSTCTL = 1u << 4; while (GRSTCTL & (1u << 4)) {}
+    GRSTCTL = (0x10u << 6) | (1u << 5);
+    for (volatile int i = 0; i < 100000 && (GRSTCTL & (1u << 5)); i++) {}
+    GRSTCTL = 1u << 4;
+    for (volatile int i = 0; i < 100000 && (GRSTCTL & (1u << 4)); i++) {}
 }
 
 void usb_init(void)

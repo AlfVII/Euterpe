@@ -246,6 +246,24 @@ static lv_obj_t *row(lv_obj_t *parent, int album, const char *title, const char 
     return r;
 }
 
+/* Las listas crean ~6 objetos por fila y la memoria de LVGL es fija (LV_MEM_SIZE): con muchas canciones se
+ * agotaba y la placa se colgaba. Se dejan de crear filas al quedar poca memoria y se avisa de cuantas faltan. */
+static bool room(void)
+{
+    lv_mem_monitor_t m;
+    lv_mem_monitor(&m);
+    return m.free_biggest_size > 24 * 1024;
+}
+
+static void more_label(lv_obj_t *col, int left)
+{
+    char b[48];
+    lv_snprintf(b, sizeof b, "\xE2\x80\xA6 y %d m\xC3\xA1s", left);
+    lv_obj_t *l = label(col, &noto_12, C_TEXT2, b);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+}
+
 static lv_obj_t *scroll_column(void)
 {
     lv_obj_t *col = box(content);
@@ -296,6 +314,7 @@ static void build_home(void)
     lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(strip, 8, 0);
     for (int a = 0; a < lib_album_count(); a++) {
+        if (!room()) { more_label(strip, lib_album_count() - a); break; }
         lv_obj_t *it = box(strip);
         lv_obj_set_clickable(it, true);
         lv_obj_set_size(it, 88, 120);
@@ -338,6 +357,7 @@ static void build_album(int a)
     lv_obj_add_event_cb(pb, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(al->first_song | (QUEUE_ALBUM << 16)));
 
     for (int i = 0; i < al->n_songs; i++) {
+        if (!room()) { more_label(col, al->n_songs - i); break; }
         int sidx = al->first_song + i;
         const song_t *so = lib_song(sidx);
         bool cur = p->song == sidx;
@@ -393,6 +413,7 @@ static void build_library(void)
     char b[64];
     if (lib_view == 0) {
         for (int a = 0; a < lib_album_count(); a++) {
+            if (!room()) { more_label(col, lib_album_count() - a); break; }
             lv_snprintf(b, sizeof b, "\xC3\x81lbum \xE2\x80\xA2 %s", lib_album(a)->artist);
             lv_obj_t *r = row(col, a, lib_album(a)->title, b, -1, p->song >= 0 && lib_song(p->song)->album == a);
             lv_obj_add_event_cb(r, on_open_album, LV_EVENT_CLICKED, (void *)(intptr_t)a);
@@ -402,6 +423,7 @@ static void build_library(void)
             int dup = 0;
             for (int k = 0; k < a; k++) dup |= !strcmp(lib_album(k)->artist, lib_album(a)->artist);
             if (dup) continue;
+            if (!room()) { more_label(col, lib_album_count() - a); break; }
             int n = 0;
             for (int k = 0; k < lib_album_count(); k++) n += !strcmp(lib_album(k)->artist, lib_album(a)->artist);
             lv_snprintf(b, sizeof b, "Artista \xE2\x80\xA2 %d %s", n, n == 1 ? "\xC3\xA1lbum" : "\xC3\xA1lbumes");
@@ -411,6 +433,7 @@ static void build_library(void)
         }
     } else {
         for (int s = 0; s < lib_song_count(); s++) {
+            if (!room()) { more_label(col, lib_song_count() - s); break; }
             const song_t *so = lib_song(s);
             lv_obj_t *r = row(col, so->album, so->title, lib_album(so->album)->artist, s, p->song == s);
             lv_obj_add_event_cb(r, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(s | (QUEUE_ALL << 16)));
@@ -450,8 +473,11 @@ static void build_favs(void)
         lv_obj_add_event_cb(pb, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(first | (QUEUE_FAVS << 16)));
     }
     const player_t *p = player_get();
+    int shown = 0;
     for (int k = 0; k < lib_song_count(); k++) {
         if (!lib_is_fav(k)) continue;
+        if (!room()) { more_label(col, n - shown); break; }
+        shown++;
         const song_t *so = lib_song(k);
         lv_obj_t *r = row(col, so->album, so->title, lib_album(so->album)->artist, k, p->song == k);
         lv_obj_add_event_cb(r, on_play_song, LV_EVENT_CLICKED, (void *)(uintptr_t)(k | (QUEUE_FAVS << 16)));
