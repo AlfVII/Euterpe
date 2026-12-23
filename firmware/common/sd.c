@@ -28,7 +28,7 @@
 #define S6_FCR     REG(0x400264B4)
 
 static bool hc;                                        /* SDHC/SDXC: direccion por bloques */
-static uint32_t rca, size_mb, n_retries;
+static uint32_t rca, size_mb, blocks, n_retries;
 
 static int cmd(uint8_t idx, uint32_t arg, int resp, int ignore_crc)
 {
@@ -86,7 +86,66 @@ bool sd_read(uint32_t lba, void *buf)
     return false;
 }
 
+/* ---------------------------------------------------------------- escritura (modo disco USB)
+ * CMD25 abierto: cada bloque se manda con su propia transferencia del DPSM (la tarjeta espera el bit de inicio
+ * del siguiente todo lo que haga falta) y al final CMD12. Asi los datos pueden ir llegando del USB poco a poco. */
+static bool wait_ready(uint32_t ms)                    /* CMD13 hasta estado tran (4) con READY_FOR_DATA */
+{
+    uint32_t t = board_ms;
+    do {
+        if (cmd(13, rca, 1, 0) && ((SD_RESP1 >> 9) & 0xF) == 4 && (SD_RESP1 & (1u << 8))) return true;
+    } while (board_ms - t < ms);
+    return false;
+}
+
+static bool wr_open;
+
+bool sd_write_begin(uint32_t lba)
+{
+    if (!wait_ready(500)) return false;
+    wr_open = cmd(25, hc ? lba : lba * 512, 1, 0) && !(SD_RESP1 & 0xFDF90000u);   /* bits de error de R1 */
+    return wr_open;
+}
+
+bool sd_write_block(const void *buf)
+{
+    if (!wr_open) return false;
+    uint32_t t0 = CYC;                                 /* la tarjeta pone READY_FOR_DATA cuando tiene sitio */
+    while (!(cmd(13, rca, 1, 0) && (SD_RESP1 & (1u << 8)))) if (CYC - t0 > board_sysclk / 2) return false;
+    S6_CR = 0; while (S6_CR & 1) {}
+    DMA2_HIFCR = 0x3Du << 16;
+    S6_PAR = SD_BASE + 0x80; S6_M0AR = (uint32_t)buf; S6_NDTR = 128;
+    S6_FCR = (1u << 2) | 3;
+    S6_CR = (4u << 25) | (1u << 23) | (1u << 21) | (2u << 16) | (2u << 13) | (2u << 11) | (1u << 10) | (1u << 6) | (1u << 5);
+    /* igual que la lectura pero memoria->periferico */
+    S6_CR |= 1;
+    SD_ICR = 0x00C007FF;
+    SD_DTIMER = 0x00FFFFFF; SD_DLEN = 512;
+    SD_DCTRL = 1 | (1u << 3) | (9u << 4);              /* DTEN, STM32 -> tarjeta, DMAEN, 512 */
+    bool ok = true;
+    uint32_t t1 = CYC;
+    for (;;) {
+        uint32_t st = SD_STA;
+        if (st & ((1u << 1) | (1u << 3) | (1u << 4))) { ok = false; break; }   /* DCRCFAIL, DTIMEOUT, TXUNDERR */
+        if (st & (1u << 8)) break;                     /* DATAEND (token CRC recibido) */
+        if (CYC - t1 > board_sysclk / 4) { ok = false; break; }
+    }
+    S6_CR = 0; while (S6_CR & 1) {}
+    SD_DCTRL = 0;
+    if (!ok) { n_retries++; cmd(12, 0, 1, 1); wr_open = false; wait_ready(500); }
+    return ok;
+}
+
+bool sd_write_end(void)
+{
+    if (!wr_open) return false;
+    wr_open = false;
+    cmd(12, 0, 1, 1);                                  /* STOP_TRANSMISSION (R1b) */
+    return wait_ready(1000);                           /* hasta que termine de programar */
+}
+
 uint32_t sd_size_mb(void) { return size_mb; }
+uint32_t sd_blocks(void) { return blocks; }
 uint32_t sd_errors(void) { return n_retries; }
 
 int sd_init(void)
@@ -119,10 +178,11 @@ int sd_init(void)
     rca = SD_RESP1 & 0xFFFF0000u;
     if (!cmd(9, rca, 3, 0)) return SD_FAIL_CSD;
     uint32_t s1 = SD_RESP1, s2 = SD_RESP2, s3 = SD_RESP3;
-    if (hc) size_mb = ((((s2 & 0x3F) << 16) | (s3 >> 16)) + 1) / 2;
+    if (hc) { blocks = ((((s2 & 0x3F) << 16) | (s3 >> 16)) + 1) * 1024; size_mb = blocks / 2048; }
     else {
         uint32_t c_size = ((s2 & 0x3FF) << 2) | (s3 >> 30), mult = (s3 >> 15) & 7, bl = (s1 >> 16) & 0xF;
-        size_mb = ((c_size + 1) << (mult + 2 + bl)) >> 20;
+        blocks = ((c_size + 1) << (mult + 2 + bl)) / 512;
+        size_mb = blocks / 2048;
     }
     if (!cmd(7, rca, 1, 0)) return SD_FAIL_SELECT;
     cmd(16, 512, 1, 0);

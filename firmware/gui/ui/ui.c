@@ -734,8 +734,9 @@ static void np_refresh(bool full)
 }
 
 /* ---------------------------------------------------------------- API */
-void ui_init(void)
+void ui_init(void)                  /* se puede volver a llamar tras lv_obj_clean() si cambia la biblioteca */
 {
+    cur_album = -1; lib_view = 0; shown_song = -2;
     scr = lv_screen_active();
     lv_obj_set_scrollable(scr, false);
     lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG_TOP), 0);

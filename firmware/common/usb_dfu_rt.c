@@ -3,8 +3,12 @@
  *    DTR/RTS mueven EN e IO0 del ESP32 igual que el circuito de autorreset clasico, asi esptool lo graba solo.
  *  - interfaz 2: DFU runtime. dfu-util le manda DFU_DETACH y el STM32 se reinicia en el cargador USB-DFU
  *    de su ROM (0x1FFF0000): se graba sin tocar BOOT ni RESET.
+ *  - interfaz 3 (solo con -DUSB_MSC): la microSD como disco USB (usb_msc.c), EP3 bulk.
  * Necesita el reloj de 48 MHz del PLL (HSE). */
 #include <stdint.h>
+#ifdef USB_MSC
+#include "usb_msc.h"
+#endif
 
 #define REG(a) (*(volatile uint32_t *)(a))
 #define OTG 0x50000000u
@@ -75,11 +79,19 @@ void bootloader_check(void)
 }
 
 /* ------------------------------------------------------------------ descriptores */
-static const uint8_t dev_desc[18] = {
-    18, 1, 0x00, 0x02, 0xEF, 0x02, 0x01, 64, 0x09, 0x12, 0x01, 0x00, 0x00, 0x02, 1, 2, 0, 1 };
+#ifdef USB_MSC
+#define BCD_HI 0x03                                    /* otra version: Windows vuelve a leer las interfaces */
+#define CFG_LEN (93 + 23)
+#define N_IF 4
+#else
+#define BCD_HI 0x02
 #define CFG_LEN 93
+#define N_IF 3
+#endif
+static const uint8_t dev_desc[18] = {
+    18, 1, 0x00, 0x02, 0xEF, 0x02, 0x01, 64, 0x09, 0x12, 0x01, 0x00, 0x00, BCD_HI, 1, 2, 0, 1 };
 static const uint8_t cfg_desc[CFG_LEN] = {
-    9, 2, CFG_LEN, 0, 3, 1, 0, 0x80, 50,
+    9, 2, CFG_LEN, 0, N_IF, 1, 0, 0x80, 50,
     8, 0x0B, 0, 2, 0x02, 0x02, 0x01, 0,                /* IAD: interfaces 0-1 = CDC */
     9, 4, 0, 0, 1, 0x02, 0x02, 0x01, 3,                /* CDC comunicaciones */
     5, 0x24, 0x00, 0x10, 0x01,                         /* header 1.10 */
@@ -91,9 +103,14 @@ static const uint8_t cfg_desc[CFG_LEN] = {
     7, 5, 0x01, 2, 64, 0, 0,                           /* EP1 OUT bulk */
     7, 5, 0x81, 2, 64, 0, 0,                           /* EP1 IN bulk */
     9, 4, 2, 0, 0, 0xFE, 0x01, 0x01, 2,                /* DFU runtime */
-    9, 0x21, 0x09, 0xE8, 0x03, 0x00, 0x08, 0x1A, 0x01  /* WillDetach|CanDnload, detach 1000 ms, 2048, DFU 1.1a */
+    9, 0x21, 0x09, 0xE8, 0x03, 0x00, 0x08, 0x1A, 0x01, /* WillDetach|CanDnload, detach 1000 ms, 2048, DFU 1.1a */
+#ifdef USB_MSC
+    9, 4, 3, 0, 2, 0x08, 0x06, 0x50, 4,                /* Mass Storage, SCSI transparente, Bulk-Only */
+    7, 5, 0x03, 2, 64, 0, 0,                           /* EP3 OUT bulk */
+    7, 5, 0x83, 2, 64, 0, 0,                           /* EP3 IN bulk */
+#endif
 };
-static const char *const strings[] = { 0, "Euterpe", "Euterpe (prueba)", "Euterpe ESP32 UART" };
+static const char *const strings[] = { 0, "Euterpe", "Euterpe (prueba)", "Euterpe ESP32 UART", "Euterpe microSD" };
 
 /* ------------------------------------------------------------------ colas del puente */
 #define QN 2048
@@ -181,12 +198,19 @@ static void ep1_try_send(void)
 
 static void set_configuration(void)
 {
+#ifdef USB_MSC   /* 320 palabras de FIFO: RX 0-127, EP0 128-159, EP1 160-223, EP2 224-239, EP3 240-319 */
+    DIEPTXF(1) = (64u << 16) | 160;
+    DIEPTXF(2) = (16u << 16) | 224;
+    DIEPTXF(3) = (80u << 16) | 240;
+    msc_usb_configured();
+#else
     DIEPTXF(1) = (64u << 16) | 192;                    /* EP1 IN: 64 palabras desde 192 */
     DIEPTXF(2) = (16u << 16) | 256;                    /* EP2 IN: 16 palabras desde 256 */
+#endif
     DIEPCTL(1) = 64 | (1u << 15) | (2u << 18) | (1u << 22) | (1u << 28);   /* bulk, FIFO 1, DATA0 */
     DIEPCTL(2) = 8 | (1u << 15) | (3u << 18) | (2u << 22) | (1u << 28);    /* interrupcion, FIFO 2 */
     DOEPCTL(1) = 64 | (1u << 15) | (2u << 18) | (1u << 28);
-    DAINTMSK = 1 | 2 | (1u << 16) | (1u << 17);
+    DAINTMSK = 1 | 2 | (1u << 16) | (1u << 17) | (1u << 3) | (1u << 19);
     in1_busy = 0; out1_paused = 0;
     configured = 1;
     ep1_arm_out();
@@ -217,12 +241,25 @@ static void handle_setup(void)
         ep0_send(0, 0, 0); return;
     case 0x0009: set_configuration(); ep0_send(0, 0, 0); return;
     case 0x010B: ep0_send(0, 0, 0); return;           /* SET_INTERFACE */
-    case 0x8000: case 0x8100: case 0x8200:             /* GET_STATUS */
+    case 0x8000: case 0x8100:                          /* GET_STATUS */
         buf[0] = buf[1] = 0; ep0_send(buf, 2, wlen); return;
+#ifdef USB_MSC
+    case 0x8200: buf[0] = msc_halted(index & 0xFF); buf[1] = 0; ep0_send(buf, 2, wlen); return;
+    case 0x0201: if (value == 0) msc_clear_halt(index & 0xFF); ep0_send(0, 0, 0); return;   /* ENDPOINT_HALT */
+    case 0x0203: if (value == 0) msc_set_halt(index & 0xFF); ep0_send(0, 0, 0); return;
+#else
+    case 0x8200: buf[0] = buf[1] = 0; ep0_send(buf, 2, wlen); return;
     case 0x0201: case 0x0203: ep0_send(0, 0, 0); return;   /* CLEAR/SET_FEATURE de endpoint */
+#endif
     case 0x8008: buf[0] = 1; ep0_send(buf, 1, wlen); return;   /* GET_CONFIGURATION */
     case 0x810A: buf[0] = 0; ep0_send(buf, 1, wlen); return;   /* GET_INTERFACE */
     }
+#ifdef USB_MSC
+    if (index == 3) switch ((type << 8) | req) {       /* interfaz de disco */
+    case 0x21FF: msc_bot_reset(); ep0_send(0, 0, 0); return;   /* Bulk-Only Mass Storage Reset */
+    case 0xA1FE: buf[0] = 0; ep0_send(buf, 1, wlen); return;   /* Get Max LUN: una unidad */
+    }
+#endif
     if (index == 2) switch ((type << 8) | req) {       /* interfaz DFU */
     case 0x2100:                                       /* DFU_DETACH */
         detach_pending = 1;
@@ -269,12 +306,20 @@ void usb_init(void)
     PCGCCTL = 0;
     DCFG = 3;                                          /* full speed */
     GRXFSIZ = 128;
+#ifdef USB_MSC
+    DIEPTXF0 = (32u << 16) | 128;
+#else
     DIEPTXF0 = (64u << 16) | 128;
+#endif
     flush_fifos();
     DIEPMSK = 1;                                       /* XFRC */
     DOEPMSK = 1 | (1u << 3);                           /* XFRC, STUP */
     GINTSTS = 0xFFFFFFFF;
-    GINTMSK = (1u << 4) | (1u << 12) | (1u << 13) | (1u << 18) | (1u << 19);
+    GINTMSK = (1u << 4) | (1u << 12) | (1u << 13) | (1u << 18) | (1u << 19)
+#ifdef USB_MSC
+            | (1u << 11) | (1u << 31)                  /* USBSUSP, WKUPINT */
+#endif
+            ;
     GAHBCFG = 1;
     NVIC_ISER2 = 1u << (67 - 64);
     DCTL &= ~2u;                                       /* conectar (quitar SDIS) */
@@ -311,6 +356,9 @@ void OTG_FS_IRQHandler(void)
     if (st & (1u << 12)) {                             /* USBRST */
         GINTSTS = 1u << 12;
         configured = 0;
+#ifdef USB_MSC
+        msc_usb_reset(); usb_suspended = 0;
+#endif
         DCFG &= ~(0x7Fu << 4);
         DOEPCTL(0) |= 1u << 27;                        /* SNAK */
         DAINTMSK = 1 | (1u << 16);
@@ -323,9 +371,16 @@ void OTG_FS_IRQHandler(void)
         DCTL |= 1u << 8;                               /* CGINAK */
         ep0_arm_out();
     }
+#ifdef USB_MSC
+    if (st & (1u << 11)) { GINTSTS = 1u << 11; usb_suspended = 1; }
+    if (st & (1u << 31)) { GINTSTS = 1u << 31; usb_suspended = 0; }
+#endif
     while (GINTSTS & (1u << 4)) {                      /* RXFLVL */
         uint32_t s = GRXSTSP, ep = s & 0xF, bcnt = (s >> 4) & 0x7FF, pkt = (s >> 17) & 0xF;
         if (pkt == 6) { setup[0] = FIFO(0); setup[1] = FIFO(0); }
+#ifdef USB_MSC
+        else if (pkt == 2 && ep == 3) msc_rx(bcnt);
+#endif
         else if (pkt == 2) {
             for (uint32_t i = 0; i < bcnt; i += 4) {
                 uint32_t w = FIFO(0);
@@ -355,6 +410,9 @@ void OTG_FS_IRQHandler(void)
                 else out1_paused = 1;
             }
         }
+#ifdef USB_MSC
+        if (d & (1u << 19)) msc_out_irq();
+#endif
     }
     if (st & (1u << 18)) {                             /* IEPINT */
         uint32_t d = DAINT;
@@ -368,5 +426,8 @@ void OTG_FS_IRQHandler(void)
             DIEPINT(1) = e;
             if (e & 1) { in1_busy = 0; ep1_try_send(); }
         }
+#ifdef USB_MSC
+        if (d & (1u << 3)) msc_in_irq();
+#endif
     }
 }

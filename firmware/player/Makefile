@@ -2,14 +2,14 @@
 LVGL = ../lib/lvgl
 GUI = ../gui
 COMMON = ../common
-SRCS = main.c lcd.c touch.c model_board.c library.c power.c diag.c $(COMMON)/board.c $(COMMON)/usb_dfu_rt.c \
+SRCS = main.c lcd.c touch.c model_board.c library.c power.c diag.c $(COMMON)/board.c $(COMMON)/usb_dfu_rt.c $(COMMON)/usb_msc.c \
        $(COMMON)/sd.c $(COMMON)/fat.c $(GUI)/ui/ui.c \
        $(wildcard $(GUI)/fonts/*.c) $(shell find $(LVGL)/src -name '*.c')
 OBJS = $(patsubst %.c,build/%.o,$(subst ../,up/,$(SRCS)))
 CC = arm-none-eabi-gcc
 ARCH = -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
 CFLAGS = $(ARCH) -O2 -g -Wall -Wno-unused-function -ffunction-sections -fdata-sections -MMD \
-         -I. -I$(COMMON) -I$(GUI) -I$(LVGL) -I$(LVGL)/include -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE
+         -I. -I$(COMMON) -I$(GUI) -I$(LVGL) -I$(LVGL)/include -DUSB_MSC -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE
 LDFLAGS = $(ARCH) -T $(COMMON)/stm32f412re.ld -Wl,--gc-sections -Wl,-Map=player.map --specs=nano.specs --specs=nosys.specs
 
 player.bin: player.elf

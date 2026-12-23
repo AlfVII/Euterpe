@@ -43,3 +43,9 @@ void model_tick_1s(void)
         else player_next();
     }
 }
+
+/* la biblioteca se ha vuelto a leer (tras el modo disco USB): los indices viejos ya no valen */
+void model_library_changed(void)
+{
+    P.song = -1; P.playing = false; P.pos_s = 0;
+}
