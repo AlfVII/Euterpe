@@ -78,7 +78,7 @@ Any new firmware should keep `usb_dfu_rt.c` so the button-free flow keeps workin
   "armour" theme, Spotify-like tabs (Inicio/Biblioteca/Favoritos/Cascos) + mini player + Reproduciendo. It reads
   and drives everything through `gui/ui/model.h`; `gui/fake/fake_model.c` is the made-up model used by the
   simulator; the board uses `player/library.c` (microSD), `player/bt.c` (Bluetooth) and `player/model_board.c`
-  (playback, still simulated: time advances, no audio).
+  (playback).
 - `gui/sim`: PC simulator. `make` (headless) writes `shots/*.png` + `shots/hoja.png`: review UI changes here
   first. `make ventana [ZOOM=1..4]` opens the interactive emulator (`ventana.c`, plain Xlib, shown through WSLg;
   the mouse is the finger, Esc/q quits).
@@ -95,8 +95,16 @@ Any new firmware should keep `usb_dfu_rt.c` so the button-free flow keeps workin
   on boot. To save battery `bt.c` holds the ESP32 in reset (EN = PC0) after 60 s with no headset and no scan, and wakes
   it on "Buscar" or a tap on a known headset; the library needs about 10 s after boot before it scans or connects.
 - Volume: slider on Reproduciendo and on the Cascos tab, and the VOL buttons, all through `player_set_volume()`.
-- The audio is still the demo tune built into the ESP32 firmware. Next steps not done yet: MP3 decode on the STM32,
-  I2S to the ESP32 (nets I2S_BCK/WS/SD exist on the board), cover art from the SD.
+- The bridge counts any PC use of the serial port (bytes, baud change, DTR/RTS) as host activity; `bt.c` sends
+  nothing and does not restore the baud until the PC has been quiet, otherwise esptool cannot flash the ESP32.
+- Playback is real and the MP3 is decoded on the ESP32, not the STM32 (the STM32 has ~20 KB of RAM free):
+  `model_board.c` reads the file from the microSD and sends its bytes over the same UART (`$N` new song, `$M,<len>` +
+  raw bytes, `$E` end of file, `$A` pause, `$Q` stop), paced by the ESP32's `$P,<n>,<limit>,<second>,<ended>` line
+  (every 100 ms); the ESP32 decodes with minimp3 (`esp32_bt_tono/minimp3.h`, vendored, CC0), resamples to 44.1 kHz and
+  feeds A2DP. Position and end of track come from the ESP32. No headset connected means no playback. The UART runs at
+  921600 baud for this (`ESP_BAUD` in `bt.c`, `Serial.begin` in the sketch, `monitor.py`): keep the three equal.
+  ESP32 RAM is tight: about 47 KB free while playing; the buffer sizes in the sketch are what fits.
+- The I2S nets (I2S_BCK/WS/SD) are unused. Not done yet: shuffle, cover art from the SD.
 
 ## Hardware bring-up facts
 

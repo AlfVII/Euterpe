@@ -1,6 +1,6 @@
 /* Euterpe - reproductor. Interfaz (firmware/gui/ui) en la pantalla real con el tactil, biblioteca real de la
- * microSD (library.c), bateria real (power.c) y Bluetooth real (bt.c, a traves del ESP32). La reproduccion aun es
- * simulada (model_board.c).
+ * microSD (library.c), bateria real (power.c), Bluetooth real (bt.c, a traves del ESP32) y musica de verdad: el MP3
+ * se manda al ESP32, que lo decodifica (model_board.c).
  * Sigue teniendo el USB de siempre: dfu-util para grabarlo sin botones y /dev/ttyACM0 como puente al ESP32.
  * Ademas la microSD aparece como disco USB: en cuanto el ordenador la usa, el reproductor pasa a "modo disco"
  * (la interfaz deja de tocar la tarjeta) y al expulsarla o desenchufar vuelve a leer la musica. */
@@ -234,6 +234,7 @@ int main(void)
     for (;;) {
         watchdog_kick();
         bt_poll();
+        model_audio_poll();
         msc_poll();
         buttons_tick();
         if (screen_on && board_ms - last_activity > SCREEN_OFF_MS) screen_set(false);
@@ -242,7 +243,7 @@ int main(void)
             int16_t x, y;
             if (touch_read(&x, &y)) { swallow_touch = true; activity(); }
         }
-        if (!disk_mode && msc_in_use()) { disk_mode = true; show_disk_screen(); }
+        if (!disk_mode && msc_in_use()) { disk_mode = true; model_stop(); show_disk_screen(); }
         if (disk_mode && (msc_ejected() || usb_suspended || !power_usb())) {
             disk_mode = false;
             if (!msc_ejected()) msc_eject();           /* no volver a entrar hasta reconectar */

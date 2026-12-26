@@ -124,7 +124,9 @@ static uint8_t q_get(queue_t *q) { uint8_t c = q->b[q->t]; q->t = (q->t + 1) & (
 static volatile int bridge_on, configured, in1_busy, out1_paused;
 static uint8_t line_coding[7] = { 0x00, 0xC2, 0x01, 0x00, 0, 0, 8 };   /* 115200 8N1 */
 volatile uint32_t usb_bridge_bytes_in, usb_bridge_bytes_out;
-volatile uint32_t usb_bridge_host_bytes;               /* bytes que el PC ha mandado al ESP32 (esptool, un monitor) */
+/* actividad del PC en el puente: bytes que ha mandado al ESP32, y tambien cada cambio de velocidad o de DTR/RTS
+ * (un programa que abre el puerto: esptool, un monitor). Solo importa que cambie. */
+volatile uint32_t usb_bridge_host_bytes;
 void (*volatile usb_bridge_rx_tap)(uint8_t c);         /* cada byte que llega del ESP32, desde la interrupcion */
 
 static void uart_set_baud(void)
@@ -275,7 +277,7 @@ static void handle_setup(void)
     else if (index == 0) switch ((type << 8) | req) {  /* interfaz CDC */
     case 0x2120: pending_line_coding = 1; return;      /* SET_LINE_CODING: llegan 7 bytes por EP0 OUT */
     case 0xA121: ep0_send(line_coding, 7, wlen); return;
-    case 0x2122: control_lines(value); ep0_send(0, 0, 0); return;
+    case 0x2122: control_lines(value); usb_bridge_host_bytes++; ep0_send(0, 0, 0); return;
     case 0x2123: ep0_send(0, 0, 0); return;           /* SEND_BREAK */
     }
     ep0_stall();
@@ -437,7 +439,7 @@ void OTG_FS_IRQHandler(void)
             uint32_t e = DOEPINT(0);
             DOEPINT(0) = e;
             if (e & (1u << 3)) handle_setup();
-            else if ((e & 1) && pending_line_coding) { pending_line_coding = 0; uart_set_baud(); ep0_send(0, 0, 0); }
+            else if ((e & 1) && pending_line_coding) { pending_line_coding = 0; uart_set_baud(); usb_bridge_host_bytes++; ep0_send(0, 0, 0); }
             if (e & ((1u << 3) | 1)) ep0_arm_out();
         }
         if (d & (1u << 17)) {

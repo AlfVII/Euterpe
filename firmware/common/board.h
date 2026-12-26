@@ -43,7 +43,7 @@ void esp32_uart_init(void);
 /* usb_dfu_rt.c */
 void usb_init(void);
 void usb_bridge_start(void);
-extern volatile uint32_t usb_bridge_host_bytes;        /* bytes que el PC ha mandado al ESP32 por el puente */
+extern volatile uint32_t usb_bridge_host_bytes;        /* cambia cada vez que el PC usa el puente (bytes, velocidad, DTR/RTS) */
 extern void (*volatile usb_bridge_rx_tap)(uint8_t c);  /* cada byte que llega del ESP32 (se llama desde la interrupcion) */
 int usb_bridge_inject(const uint8_t *p, uint32_t n);   /* mandar bytes al ESP32 desde el propio STM32; 0 si no caben */
 uint32_t usb_bridge_baud(void);

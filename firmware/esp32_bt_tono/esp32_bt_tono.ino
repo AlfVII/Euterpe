@@ -1,19 +1,22 @@
-// Euterpe - Bluetooth del reproductor (ESP32, A2DP source). Hace lo que le manda el STM32 por el UART0 (115200), que es
-// tambien el que el STM32 pasa por USB a /dev/ttyACM0: busca cascos, le dice cuales ve, se conecta a los que elija y
-// vuelve a conectarse al arrancar a los ultimos. De momento el audio es el de demo_audio.h en bucle (izquierda/derecha
-// + Jingle Bells), hasta que el STM32 mande la musica por I2S.
+// Euterpe - Bluetooth y audio del reproductor (ESP32, A2DP source). Hace lo que le manda el STM32 por el UART0 (921600),
+// que es tambien el que el STM32 pasa por USB a /dev/ttyACM0: busca cascos, le dice cuales ve, se conecta a los que
+// elija y vuelve a conectarse al arrancar a los ultimos. La musica le llega como MP3 tal cual (el STM32 lee el fichero
+// de la microSD y lo manda a trozos); aqui se decodifica (minimp3) y se manda a los cascos a 44100 Hz.
 //
 // Protocolo (descrito en firmware/player/bt.c): lineas "$...*XX" (XX = XOR en hexadecimal de lo que hay entre '$' y '*').
 //   ESP32 -> STM32   $S,<estado>,<mac>,<nombre>            estado: 0 parado, 1 buscando, 2 conectando, 3 conectado
 //                    $D,<mac>,<conocido>,<rssi>,<nombre>   unos cascos vistos, o los ultimos emparejados
+//                    $P,<n>,<limite>,<seg>,<fin>           musica: bytes del envio n que admite en total, segundo, fin
 //   STM32 -> ESP32   $F buscar      $K,<mac> conectar      $X desconectar / dejar de buscar      $V,<0-100> volumen
+//                    $N,<n>,<seg>,<suena> cancion nueva    $M,<len> + len bytes de MP3    $E fin del fichero
+//                    $A,<0|1> pausa/sigue                  $Q parar
 // Las demas lineas ("[BT] ...", "[EUTERPE] ...") son para personas y el STM32 las ignora.
-// Biblioteca: ESP32-A2DP (pschatzmann).  Compilar/grabar: ver Makefile.
+// Bibliotecas: ESP32-A2DP (pschatzmann) y minimp3 (lieff, CC0, minimp3.h en esta carpeta).  Compilar/grabar: ver Makefile.
 #include "BluetoothA2DPSource.h"
 #include <Preferences.h>
 
 enum State : uint8_t { ST_IDLE = 0, ST_SCANNING = 1, ST_CONNECTING = 2, ST_CONNECTED = 3 };   // el <estado> de $S
-#define SCAN_MS 60000                              // una busqueda dura esto si no se elige nada
+#define SCAN_MS 90000                              // una busqueda dura esto si no se elige nada
 #define NAME_MAX 64                                // los nombres mas largos se cortan (el STM32 guarda 31 bytes)
 struct Dev { esp_bd_addr_t mac; char name[NAME_MAX + 1]; };   // unos cascos
 
@@ -82,55 +85,142 @@ protected:
 Source a2dp;
 Preferences prefs;
 
-#include "demo_audio.h"                            // gen_demo.py: prueba izquierda/derecha + Jingle Bells
+/* ---------------------------------------------------------------- musica: MP3 -> PCM -> cascos */
+#define MINIMP3_IMPLEMENTATION
+#define MINIMP3_ONLY_MP3
+#define MINIMP3_NO_SIMD
+#include "minimp3.h"
+SET_LOOP_TASK_STACK_SIZE(24 * 1024);               // mp3dec_decode_frame usa unos 17 KB de pila
 
-static volatile uint32_t frames_sent = 0;
+#define IN_CAP (16 * 1024)                         // MP3 sin decodificar (0,4 s a 320 kbit/s). La memoria va justa:
+                                                   // con el Bluetooth en marcha quedan libres unos 130 KB en total
+#define IN_MARGIN 1024                             // hueco que no se ofrece al STM32
+#define PCM_CAP 8192                               // muestras estereo decodificadas (186 ms); potencia de 2
+#define PCM_PRIME 3072                             // tras quedarse sin audio no se vuelve a sonar hasta tener esto (70 ms)
+#define OUT_HZ 44100
+static uint8_t *in_buf;                            // solo lo toca loop()
+static uint32_t in_rd = 0, in_wr = 0;
+static int16_t *pcm;                               // anillo: escribe loop(), lee la tarea Bluetooth (get_frames)
+static volatile uint32_t pcm_head = 0, pcm_tail = 0;
+static portMUX_TYPE pcm_mux = portMUX_INITIALIZER_UNLOCKED;
+static mp3dec_t dec;
+static mp3d_sample_t frame_pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
 
-/* IMA ADPCM (igual que adpcm_decode de gen_demo.py) */
-static const int16_t STEP[89] = { 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50,
-    55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494,
-    544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327,
-    3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818,
-    18500, 20350, 22385, 24623, 27086, 29794, 32767 };
-static const int8_t IDX[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
-struct Adpcm { int32_t pred = 0; int idx = 0; };
-static int16_t adpcm(Adpcm &st, uint8_t code)
+static volatile bool stream_on = false, stream_playing = false;
+static bool stream_eof = false;                    // el STM32 ya ha mandado todo el fichero ($E)
+static uint32_t stream_seq = 0, stream_start_s = 0, stream_received = 0, stream_dropped = 0;
+static volatile uint32_t frames_played = 0;        // muestras de esta cancion que ya han salido hacia los cascos
+static volatile bool primed = false;               // hay audio de sobra para empezar (o seguir) sin cortes
+static volatile uint32_t underruns = 0;            // veces que los cascos pidieron audio y no habia
+static uint32_t out_per_block = 3200;              // muestras a 44100 que dio el ultimo bloque (el mas largo: 3175)
+static uint32_t rs_phase = 0;                      // remuestreo: posicion (16.16) dentro del bloque que viene
+static int16_t rs_prev_l = 0, rs_prev_r = 0;
+
+static uint32_t pcm_count() { return (pcm_head - pcm_tail) & (PCM_CAP - 1); }
+static uint32_t pcm_free() { return PCM_CAP - 1 - pcm_count(); }
+static void pcm_put(int16_t l, int16_t r)          // el que llama ha comprobado que cabe
 {
-    int32_t step = STEP[st.idx], delta = step >> 3;
-    if (code & 4) delta += step;
-    if (code & 2) delta += step >> 1;
-    if (code & 1) delta += step >> 2;
-    st.pred += (code & 8) ? -delta : delta;
-    if (st.pred > 32767) st.pred = 32767;
-    if (st.pred < -32768) st.pred = -32768;
-    st.idx += IDX[code & 7];
-    if (st.idx < 0) st.idx = 0;
-    if (st.idx > 88) st.idx = 88;
-    return (int16_t)st.pred;
+    uint32_t h = pcm_head;
+    pcm[2 * h] = l; pcm[2 * h + 1] = r;
+    pcm_head = (h + 1) & (PCM_CAP - 1);
 }
 
-/* 22050 Hz -> 44100 Hz: cada muestra se repite con la media con la anterior (interpolacion lineal) */
+static void stream_reset(bool on, uint32_t seq, uint32_t start_s, bool playing)
+{
+    portENTER_CRITICAL(&pcm_mux);
+    stream_on = false;
+    pcm_head = pcm_tail = 0;
+    frames_played = 0;
+    primed = false;
+    portEXIT_CRITICAL(&pcm_mux);
+    in_rd = in_wr = 0;
+    mp3dec_init(&dec);
+    rs_phase = 0; rs_prev_l = rs_prev_r = 0;
+    stream_eof = false;
+    stream_seq = seq; stream_start_s = start_s; stream_received = 0; stream_dropped = 0;
+    stream_playing = playing;
+    stream_on = on;
+}
+
+/* bytes de MP3 que llegan del STM32 */
+static void mp3_in(const uint8_t *p, uint32_t n)
+{
+    if (!stream_on) return;
+    if (in_rd == in_wr) in_rd = in_wr = 0;
+    if (in_wr + n > IN_CAP && in_rd) { memmove(in_buf, in_buf + in_rd, in_wr - in_rd); in_wr -= in_rd; in_rd = 0; }
+    if (in_wr + n > IN_CAP) { stream_dropped += n; return; }   // el STM32 se ha pasado del limite: no deberia
+    memcpy(in_buf + in_wr, p, n);
+    in_wr += n;
+    stream_received += n;
+}
+static uint32_t stream_limit()                     // bytes de este envio que se admiten en total
+{
+    uint32_t used = in_wr - in_rd;
+    return stream_received + (used + IN_MARGIN < IN_CAP ? IN_CAP - IN_MARGIN - used : 0);
+}
+
+/* un bloque decodificado (n muestras por canal, a hz) al anillo, a 44100 Hz estereo. Cabe: lo comprueba decode() */
+static void pcm_out(const int16_t *x, int n, int ch, int hz)
+{
+    if (hz == OUT_HZ) {
+        for (int i = 0; i < n; i++) pcm_put(x[i * ch], x[i * ch + ch - 1]);
+        return;
+    }
+    uint32_t step = (uint32_t)(((uint64_t)hz << 16) / OUT_HZ), pos = rs_phase;   // interpolacion lineal
+    for (;;) {
+        uint32_t i = pos >> 16;                    // entre la muestra i-1 (la anterior al bloque si i = 0) y la i
+        if (i >= (uint32_t)n) break;
+        int32_t f = pos & 0xFFFF;
+        int32_t l0 = i ? x[(i - 1) * ch] : rs_prev_l, r0 = i ? x[(i - 1) * ch + ch - 1] : rs_prev_r;
+        int32_t l1 = x[i * ch], r1 = x[i * ch + ch - 1];
+        pcm_put((int16_t)(l0 + (((l1 - l0) * f) >> 16)), (int16_t)(r0 + (((r1 - r0) * f) >> 16)));
+        pos += step;
+    }
+    rs_phase = pos - ((uint32_t)n << 16);
+    rs_prev_l = x[(n - 1) * ch]; rs_prev_r = x[(n - 1) * ch + ch - 1];
+}
+
+/* decodifica mientras haya MP3 y quepa el resultado */
+static void decode()
+{
+    while (stream_on && pcm_free() >= out_per_block + 64) {
+        uint32_t avail = in_wr - in_rd;
+        if (!avail || (avail < 4096 && !stream_eof)) break;      // esperar a tener un bloque entero
+        mp3dec_frame_info_t info;
+        int n = mp3dec_decode_frame(&dec, in_buf + in_rd, (int)avail, frame_pcm, &info);
+        if (info.frame_bytes <= 0) {               // no hay un bloque entero en lo que queda
+            if (stream_eof) in_rd = in_wr;         // fin del fichero: lo que sobra no es audio
+            else if (avail >= 8192) in_rd += 1024;    // 8 KB sin un bloque valido: basura, saltarla
+            break;
+        }
+        in_rd += (uint32_t)info.frame_bytes;
+        if (n > 0 && info.channels >= 1 && info.hz >= 8000) {
+            out_per_block = (uint32_t)(((uint64_t)n * OUT_HZ + info.hz - 1) / info.hz) + 1;
+            pcm_out(frame_pcm, n, info.channels, info.hz);
+        }
+    }
+    if (!primed && (pcm_count() >= PCM_PRIME || (stream_eof && in_rd == in_wr))) primed = true;
+}
+static bool stream_ended() { return stream_on && stream_eof && in_rd == in_wr && pcm_count() == 0; }
+
+/* la biblioteca pide n muestras estereo: las de la cancion, y silencio lo que falte */
 int32_t get_frames(Frame *frame, int32_t n)
 {
-    static Adpcm l, r;
-    static uint32_t pos = 0;
-    static int16_t pl = 0, pr = 0, cl = 0, cr = 0;
-    static bool half = false;
-    for (int i = 0; i < n; i++) {
-        if (!half) {
-            if (pos >= DEMO_LEN) { pos = 0; l = Adpcm(); r = Adpcm(); }   // vuelve a empezar
-            uint8_t b = demo_audio[pos++];
-            pl = cl; pr = cr;
-            cl = adpcm(l, b & 0xF); cr = adpcm(r, b >> 4);
-            frame[i].channel1 = (int16_t)((pl + cl) / 2);
-            frame[i].channel2 = (int16_t)((pr + cr) / 2);
-        } else {
-            frame[i].channel1 = cl;
-            frame[i].channel2 = cr;
+    int32_t got = 0;
+    portENTER_CRITICAL(&pcm_mux);
+    if (stream_on && stream_playing && primed) {
+        uint32_t t = pcm_tail, c = (pcm_head - t) & (PCM_CAP - 1);
+        if (c < (uint32_t)n) { primed = false; underruns++; }      // se acabo: esperar a tener otra vez de sobra
+        got = c < (uint32_t)n ? (int32_t)c : n;
+        for (int32_t i = 0; i < got; i++) {
+            frame[i].channel1 = pcm[2 * t]; frame[i].channel2 = pcm[2 * t + 1];
+            t = (t + 1) & (PCM_CAP - 1);
         }
-        half = !half;
+        pcm_tail = t;
+        frames_played += (uint32_t)got;
     }
-    frames_sent += n;
+    portEXIT_CRITICAL(&pcm_mux);
+    for (int32_t i = got; i < n; i++) frame[i].channel1 = frame[i].channel2 = 0;
     return n;
 }
 
@@ -218,6 +308,22 @@ static void ask_connect(const Dev &d)              // se hace en loop(), cuando 
     Serial.printf("[BT] conectando a \"%s\"\n", d.name);
 }
 
+/* campos numericos separados por comas, exactamente n */
+static bool numbers(const char *p, uint32_t *v, int n)
+{
+    for (int k = 0; k < n; k++) {
+        if (*p < '0' || *p > '9') return false;
+        uint32_t x = 0;
+        for (; *p >= '0' && *p <= '9'; p++) { if (x > 100000000u) return false; x = x * 10 + (uint32_t)(*p - '0'); }
+        if (*p != (k == n - 1 ? 0 : ',')) return false;
+        p++;
+        v[k] = x;
+    }
+    return true;
+}
+
+static uint32_t data_left = 0;                     // bytes de MP3 que vienen detras de un $M
+
 static int hexv(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
 static void on_command(char *l, int n)             // l[0] == '$'
@@ -242,6 +348,32 @@ static void on_command(char *l, int n)             // l[0] == '$'
         connect_pending = false;
         if (a2dp.state() == ST_CONNECTED) a2dp.disconnect();
         a2dp.scan(false);
+        break;
+    case 'N': {                                    // cancion nueva: <n>,<segundo>,<suena>
+        uint32_t v[3];
+        if (l[2] != ',' || !numbers(l + 3, v, 3) || v[2] > 1) return;
+        stream_reset(true, v[0], v[1], v[2] == 1);
+        break;
+    }
+    case 'M': {                                    // detras vienen <len> bytes de MP3
+        uint32_t v[1];
+        if (l[2] != ',' || !numbers(l + 3, v, 1) || v[0] < 1 || v[0] > 512) return;
+        data_left = v[0];
+        break;
+    }
+    case 'E':
+        if (l[2]) return;
+        stream_eof = true;
+        break;
+    case 'A': {
+        uint32_t v[1];
+        if (l[2] != ',' || !numbers(l + 3, v, 1) || v[0] > 1) return;
+        stream_playing = v[0] == 1;
+        break;
+    }
+    case 'Q':
+        if (l[2]) return;
+        stream_reset(false, 0, 0, false);
         break;
     case 'V': {                                    // 0-100 -> 0-127 de la biblioteca (lo aplica al audio que manda)
         if (l[2] != ',' || !l[3]) return;
@@ -280,7 +412,19 @@ static void read_commands()
     static char line[64];
     static int len = 0;
     static bool skip = false;
-    while (Serial.available()) {
+    for (;;) {
+        if (data_left) {                           // el MP3 de un $M, tal cual
+            uint8_t b[512];
+            int n = Serial.available();
+            if (n <= 0) break;
+            if ((uint32_t)n > data_left) n = (int)data_left;
+            n = (int)Serial.readBytes(b, (size_t)n);
+            if (n <= 0) break;
+            mp3_in(b, (uint32_t)n);
+            data_left -= (uint32_t)n;
+            continue;
+        }
+        if (!Serial.available()) break;
         char c = (char)Serial.read();
         if (c == '\n') {
             if (!skip && len && line[0] == '$') on_command(line, len);
@@ -293,8 +437,20 @@ static void read_commands()
 
 void setup()
 {
-    Serial.begin(115200);
+    Serial.setRxBufferSize(4096);                  // a 921600 llegan hasta 92 KB/s mientras se decodifica
+    Serial.begin(921600);
     delay(200);
+    in_buf = (uint8_t *)malloc(IN_CAP);
+    pcm = (int16_t *)malloc(PCM_CAP * 2 * sizeof(int16_t));
+    if (!in_buf || !pcm) {                         // sin esto no hay musica: decirlo y no seguir
+        for (;;) {
+            Serial.printf("[EUTERPE] sin memoria para el audio (libre %u, mayor bloque %u)\n",
+                          (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+            delay(2000);
+        }
+    }
+    Serial.printf("[EUTERPE] memoria libre %u, mayor bloque %u\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+    mp3dec_init(&dec);
     Serial.println("\n[EUTERPE] Bluetooth: esperando ordenes del reproductor");
     prefs.begin("euterpe", false);
     if (prefs.getBytesLength("mac") == ESP_BD_ADDR_LEN && prefs.isKey("name")) {
@@ -317,10 +473,18 @@ void loop()
 {
     static State shown = ST_IDLE;
     static bool said = false;                      // el primer $S, nada mas arrancar: el STM32 lo espera para mandar
-    static uint32_t t_state = 0, t_log = 0, last = 0;
-    delay(20);
+    static uint32_t t_state = 0, t_log = 0, t_prog = 0;
+    delay(2);
     read_commands();
+    decode();
     uint32_t now = millis();
+    if (stream_on && now - t_prog >= 100) {        // por donde va la cancion y cuanto mas MP3 se admite
+        t_prog = now;
+        char b[64];
+        snprintf(b, sizeof b, "P,%lu,%lu,%lu,%u", (unsigned long)stream_seq, (unsigned long)stream_limit(),
+                 (unsigned long)(stream_start_s + frames_played / OUT_HZ), stream_ended() ? 1u : 0u);
+        send_line(b);
+    }
 
     if (connect_pending && a2dp.can_connect()) {
         connect_pending = false;
@@ -342,10 +506,14 @@ void loop()
     }
     if (now - t_log >= 2000) {
         t_log = now;
-        uint32_t f = frames_sent;
         static const char *const names[] = { "parado", "buscando", "conectando", "conectado" };
-        Serial.printf("[EUTERPE] %lu s, %s, muestras enviadas: %lu (+%lu)\n",
-                      (unsigned long)(now / 1000), names[st], (unsigned long)f, (unsigned long)(f - last));
-        last = f;
+        if (stream_on) Serial.printf("[EUTERPE] %lu s, %s, cancion %lu: %s, segundo %lu, MP3 %lu bytes (perdidos %lu), en cola %lu + %lu, cortes %lu, libre %u\n",
+                                     (unsigned long)(now / 1000), names[st], (unsigned long)stream_seq,
+                                     stream_playing ? "suena" : "pausa", (unsigned long)(stream_start_s + frames_played / OUT_HZ),
+                                     (unsigned long)stream_received, (unsigned long)stream_dropped,
+                                     (unsigned long)(in_wr - in_rd), (unsigned long)pcm_count(), (unsigned long)underruns,
+                                     (unsigned)ESP.getFreeHeap());
+        else Serial.printf("[EUTERPE] %lu s, %s, sin cancion, memoria libre %u\n", (unsigned long)(now / 1000), names[st],
+                           (unsigned)ESP.getFreeHeap());
     }
 }
