@@ -112,7 +112,7 @@ static uint32_t stream_seq = 0, stream_start_s = 0, stream_received = 0, stream_
 static volatile uint32_t frames_played = 0;        // muestras de esta cancion que ya han salido hacia los cascos
 static volatile bool primed = false;               // hay audio de sobra para empezar (o seguir) sin cortes
 static volatile uint32_t underruns = 0;            // veces que los cascos pidieron audio y no habia
-static uint32_t out_per_block = 3200;              // muestras a 44100 que dio el ultimo bloque (el mas largo: 3175)
+static int held_n = 0, held_ch = 0, held_hz = 0;   // bloque decodificado (frame_pcm) que aun no cabia en el anillo
 static uint32_t rs_phase = 0;                      // remuestreo: posicion (16.16) dentro del bloque que viene
 static int16_t rs_prev_l = 0, rs_prev_r = 0;
 
@@ -136,6 +136,7 @@ static void stream_reset(bool on, uint32_t seq, uint32_t start_s, bool playing)
     in_rd = in_wr = 0;
     mp3dec_init(&dec);
     rs_phase = 0; rs_prev_l = rs_prev_r = 0;
+    held_n = 0;
     stream_eof = false;
     stream_seq = seq; stream_start_s = start_s; stream_received = 0; stream_dropped = 0;
     stream_playing = playing;
@@ -173,17 +174,25 @@ static void pcm_out(const int16_t *x, int n, int ch, int hz)
         int32_t f = pos & 0xFFFF;
         int32_t l0 = i ? x[(i - 1) * ch] : rs_prev_l, r0 = i ? x[(i - 1) * ch + ch - 1] : rs_prev_r;
         int32_t l1 = x[i * ch], r1 = x[i * ch + ch - 1];
-        pcm_put((int16_t)(l0 + (((l1 - l0) * f) >> 16)), (int16_t)(r0 + (((r1 - r0) * f) >> 16)));
+        pcm_put((int16_t)(l0 + (int32_t)(((int64_t)(l1 - l0) * f) >> 16)),      /* 64 bits: la diferencia llega a 65535 */
+                (int16_t)(r0 + (int32_t)(((int64_t)(r1 - r0) * f) >> 16)));
         pos += step;
     }
     rs_phase = pos - ((uint32_t)n << 16);
     rs_prev_l = x[(n - 1) * ch]; rs_prev_r = x[(n - 1) * ch + ch - 1];
 }
 
-/* decodifica mientras haya MP3 y quepa el resultado */
+/* decodifica mientras haya MP3 y quepa el resultado. Lo que ocupa un bloque en el anillo no se sabe hasta
+ * decodificarlo (depende de su frecuencia), asi que el bloque decodificado espera en frame_pcm hasta que quepa. */
 static void decode()
 {
-    while (stream_on && pcm_free() >= out_per_block + 64) {
+    while (stream_on) {
+        if (held_n) {
+            uint32_t need = (uint32_t)(((uint64_t)held_n * OUT_HZ + held_hz - 1) / held_hz) + 2;
+            if (pcm_free() < need) break;
+            pcm_out(frame_pcm, held_n, held_ch, held_hz);
+            held_n = 0;
+        }
         uint32_t avail = in_wr - in_rd;
         if (!avail || (avail < 4096 && !stream_eof)) break;      // esperar a tener un bloque entero
         mp3dec_frame_info_t info;
@@ -194,14 +203,11 @@ static void decode()
             break;
         }
         in_rd += (uint32_t)info.frame_bytes;
-        if (n > 0 && info.channels >= 1 && info.hz >= 8000) {
-            out_per_block = (uint32_t)(((uint64_t)n * OUT_HZ + info.hz - 1) / info.hz) + 1;
-            pcm_out(frame_pcm, n, info.channels, info.hz);
-        }
+        if (n > 0 && info.channels >= 1 && info.hz >= 8000) { held_n = n; held_ch = info.channels; held_hz = info.hz; }
     }
-    if (!primed && (pcm_count() >= PCM_PRIME || (stream_eof && in_rd == in_wr))) primed = true;
+    if (!primed && (pcm_count() >= PCM_PRIME || (stream_eof && in_rd == in_wr && !held_n))) primed = true;
 }
-static bool stream_ended() { return stream_on && stream_eof && in_rd == in_wr && pcm_count() == 0; }
+static bool stream_ended() { return stream_on && stream_eof && in_rd == in_wr && !held_n && pcm_count() == 0; }
 
 /* la biblioteca pide n muestras estereo: las de la cancion, y silencio lo que falte */
 int32_t get_frames(Frame *frame, int32_t n)

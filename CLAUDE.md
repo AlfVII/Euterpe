@@ -104,7 +104,9 @@ Any new firmware should keep `usb_dfu_rt.c` so the button-free flow keeps workin
   feeds A2DP. Position and end of track come from the ESP32. No headset connected means no playback. The UART runs at
   921600 baud for this (`ESP_BAUD` in `bt.c`, `Serial.begin` in the sketch, `monitor.py`): keep the three equal.
   ESP32 RAM is tight: about 47 KB free while playing; the buffer sizes in the sketch are what fits.
-- The I2S nets (I2S_BCK/WS/SD) are unused. Not done yet: shuffle, cover art from the SD.
+- Shuffle is a no-repeat permutation computed on the fly (`perm()` in `model_board.c`, no memory): every song
+  plays once per round and "previous" walks back the same order.
+- The I2S nets (I2S_BCK/WS/SD) are unused. Not done yet: cover art from the SD.
 
 ## Hardware bring-up facts
 

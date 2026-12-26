@@ -110,19 +110,62 @@ void audio_progress(int n, uint32_t lim, uint32_t pos_s, bool ended)
     }
 }
 
+/* ---------------------------------------------------------------- orden aleatorio
+ * Una permutacion de las canciones: perm(0), perm(1)... las recorre todas sin repetir ninguna, y "anterior" vuelve por
+ * donde vino. Es una biyeccion sobre 2^k valores (xor con desplazamiento, por un impar, mas una constante) de la que se
+ * descartan los que caen fuera (se vuelve a aplicar hasta caer dentro), asi que no gasta memoria. */
+static uint32_t sh_mul = 1, sh_add, sh_mask, sh_shift = 1, sh_pos;
+static int sh_count = -1;               /* numero de canciones para el que se barajo */
+
+static uint32_t perm(uint32_t p)
+{
+    uint32_t x = p;
+    do { x ^= x >> sh_shift; x = (x * sh_mul + sh_add) & sh_mask; } while (x >= (uint32_t)sh_count);
+    return x;
+}
+
+/* baraja de nuevo y se coloca en la cancion actual, para seguir desde ella */
+static void shuffle_deal(void)
+{
+    uint32_t r = board_ms * 2654435761u ^ REG(0xE0001004);     /* contador de ciclos de la CPU */
+    r ^= r >> 15; r *= 2246822519u; r ^= r >> 13;
+    int bits = 1;
+    while ((1 << bits) < count()) bits++;
+    sh_count = count();
+    sh_mask = (1u << bits) - 1;
+    sh_shift = (uint32_t)(bits + 1) / 2;
+    sh_mul = (r | 1) & sh_mask;
+    sh_add = (r >> 16) & sh_mask;
+    sh_pos = 0;
+    if (P.song >= 0) for (uint32_t p = 0; p < (uint32_t)sh_count; p++) if (perm(p) == (uint32_t)P.song) { sh_pos = p; break; }
+}
+
+static void step(int dir)                              /* +1 siguiente, -1 anterior */
+{
+    int n = count();
+    if (P.song < 0 || !n) return;
+    if (P.shuffle) {
+        if (sh_count != n) shuffle_deal();             /* la biblioteca ha cambiado */
+        sh_pos = (sh_pos + (uint32_t)(n + dir)) % (uint32_t)n;
+        P.song = (int)perm(sh_pos);
+    } else P.song = (P.song + n + dir) % n;
+    stream_start(0);
+}
+
 /* ---------------------------------------------------------------- model.h */
 void player_play(int s, queue_src_t q)
 {
     (void)q;
     if (s < 0 || s >= count()) return;
     P.song = s; P.playing = true;
+    if (P.shuffle) shuffle_deal();                     /* el orden aleatorio sigue desde la cancion elegida */
     stream_start(0);
 }
 void player_toggle(void) { if (P.song >= 0) P.playing = !P.playing; }
-void player_next(void) { if (P.song >= 0 && count()) { P.song = (P.song + 1) % count(); stream_start(0); } }
-void player_prev(void) { if (P.song >= 0 && count()) { P.song = (P.song + count() - 1) % count(); stream_start(0); } }
+void player_next(void) { step(1); }
+void player_prev(void) { step(-1); }
 void player_seek(uint16_t s) { if (P.song >= 0) stream_start(s); }
-void player_set_shuffle(bool on) { P.shuffle = on; }
+void player_set_shuffle(bool on) { P.shuffle = on; if (on && count()) shuffle_deal(); }
 void player_cycle_repeat(void) { P.repeat = (repeat_t)((P.repeat + 1) % 3); }
 
 void player_set_volume(int v)
