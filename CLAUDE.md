@@ -76,18 +76,27 @@ Any new firmware should keep `usb_dfu_rt.c` so the button-free flow keeps workin
 
 - `gui/ui/ui.c`: LVGL 9.6 interface (submodule `firmware/lib/lvgl`, config `gui/lv_conf.h`), 240x320,
   "armour" theme, Spotify-like tabs (Inicio/Biblioteca/Favoritos/Cascos) + mini player + Reproduciendo. It reads
-  and drives everything through `gui/ui/model.h`; `gui/fake/fake_model.c` is the made-up library used by both the
-  simulator and the board until the SD/MP3/Bluetooth backends exist.
+  and drives everything through `gui/ui/model.h`; `gui/fake/fake_model.c` is the made-up model used by the
+  simulator; the board uses `player/library.c` (microSD), `player/bt.c` (Bluetooth) and `player/model_board.c`
+  (playback, still simulated: time advances, no audio).
 - `gui/sim`: PC simulator. `make` (headless) writes `shots/*.png` + `shots/hoja.png`: review UI changes here
   first. `make ventana [ZOOM=1..4]` opens the interactive emulator (`ventana.c`, plain Xlib, shown through WSLg;
   the mouse is the finger, Esc/q quits).
 - `player/`: board firmware (ST7789 over SPI1 48 MHz + DMA2 Stream3, GT911 bit-banged I2C, USB DFU/bridge from
-  `common/`). `make flash` is button-free. Flash budget 384 KB (sector 7 reserved); at -O2 it is ~287 KB.
+  `common/`). `make flash` is button-free. Flash budget 384 KB (sector 7 reserved); at -O2 it is ~303 KB.
 - Fonts (`gui/fonts`, uncompressed for speed): Noto Sans Latin-1 + DejaVu hearts, falling back to Font Awesome
   icon fonts `sym_*` that contain only the LV_SYMBOL_* used by ui.c. Using a new symbol means regenerating them
   (command in each file's "Opts:" header). Montserrat fonts are disabled.
-- Next steps not done yet: FatFS + SDIO, MP3 decode, I2S to the ESP32, a UART command protocol to the ESP32
-  for scanning/connecting headphones, cover art from the SD.
+- Bluetooth is real: `player/bt.c` implements `bt_*` of `model.h` by talking to the ESP32 firmware
+  (`firmware/esp32_bt_tono`, ESP32-A2DP library) over the same UART as the USB bridge. Protocol (documented at the
+  top of `bt.c`): lines `$...*XX` (XOR checksum, NMEA style), `$S` state and `$D` device from the ESP32, `$F` scan,
+  `$K,<mac>` connect, `$X` disconnect, `$V,<0-100>` volume from the STM32; everything else on that UART (human log
+  lines, esptool) is ignored. Keep both ends in step. The ESP32 remembers the last headset (NVS) and reconnects to it
+  on boot. To save battery `bt.c` holds the ESP32 in reset (EN = PC0) after 60 s with no headset and no scan, and wakes
+  it on "Buscar" or a tap on a known headset; the library needs about 10 s after boot before it scans or connects.
+- Volume: slider on Reproduciendo and on the Cascos tab, and the VOL buttons, all through `player_set_volume()`.
+- The audio is still the demo tune built into the ESP32 firmware. Next steps not done yet: MP3 decode on the STM32,
+  I2S to the ESP32 (nets I2S_BCK/WS/SD exist on the board), cover art from the SD.
 
 ## Hardware bring-up facts
 
@@ -96,9 +105,14 @@ Any new firmware should keep `usb_dfu_rt.c` so the button-free flow keeps workin
   until it is put in DFU mode: hold BOOT, press and release RESET, release BOOT. It then appears as "STM32 BOOTLOADER"
   (VID 0483, PID DF11).
 - WSL does not see USB devices unless they are attached with `usbipd`. Query Windows instead (`powershell.exe Get-PnpDevice`).
-  usbipd-win is installed and both IDs (0483:df11, 1209:0001) are bound on bus 1-7; keep
-  `usbipd attach --wsl --busid 1-7 --auto-attach --unplugged` running so the board follows mode changes. udev rules in
-  `/etc/udev/rules.d/50-stm32-dfu.rules` give user access to both IDs.
+  usbipd-win is installed and both IDs (0483:df11, 1209:0001) are bound; the bus id depends on the USB port
+  (`usbipd list`; 1-7 or 4-7 so far). Keep `usbipd attach --wsl --busid <id> --auto-attach` running so the board
+  follows mode changes. The attach fails with "device busy" while Windows has the board's microSD disk mounted, and
+  while the board is attached to WSL Windows does not see that disk (`usbipd detach --busid <id>` gives it back).
+  udev rules in `/etc/udev/rules.d/50-stm32-dfu.rules` give user access to both IDs.
+- Opening the bridge's serial port can reset the ESP32: the bridge pulls EN low while RTS = 1 and DTR = 0, which is
+  how Windows opens a COM port and what pyserial passes through on Linux unless RTS is dropped before DTR (see
+  `esp32_bt_tono/monitor.py`).
 - Display flex: pin 1 (GND) goes to the end towards the USB-C edge on every display connector; contacts face the PCB
   (FH12 contacts are on the bottom); J3/J4 or J8/J9 depending on which way the flex folds.
 - With no battery the BQ24075 holds VBAT at ~4.2 V, so VBAT_SENSE reads 4.2 V on USB alone.

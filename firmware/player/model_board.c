@@ -1,8 +1,8 @@
-/* Euterpe - reproductor y Bluetooth de la placa (player_* y bt_* de model.h).
+/* Euterpe - reproductor de la placa (player_* de model.h; el Bluetooth, bt_*, esta en bt.c).
  * La biblioteca es la real de la microSD (library.c) y la bateria la real (power.c). La reproduccion todavia es
- * simulada (avanza el tiempo, sin audio) hasta tener el decodificador MP3 y el I2S al ESP32; el Bluetooth tambien,
- * hasta tener el protocolo UART con el ESP32. */
+ * simulada (avanza el tiempo, sin audio) hasta tener el decodificador MP3 y el I2S al ESP32. */
 #include "model_board.h"
+#include "bt.h"
 #include "power.h"
 #include <stddef.h>
 
@@ -17,18 +17,6 @@ void player_prev(void) { if (P.song >= 0 && count()) { P.song = (P.song + count(
 void player_seek(uint16_t s) { P.pos_s = s; }
 void player_set_shuffle(bool on) { P.shuffle = on; }
 void player_cycle_repeat(void) { P.repeat = (repeat_t)((P.repeat + 1) % 3); }
-
-/* ---------------------------------------------------------------- Bluetooth (simulado de momento) */
-static bt_state_t BT = BT_IDLE;
-static bt_dev_t devs[] = { { "Cascos de prueba", -60, false } };
-static int n_devs, connected = -1;
-bt_state_t bt_state(void) { return BT; }
-const char *bt_connected_name(void) { return connected >= 0 ? devs[connected].name : NULL; }
-int bt_dev_count(void) { return n_devs; }
-const bt_dev_t *bt_dev(int i) { return &devs[i]; }
-void bt_scan(void) { BT = BT_SCANNING; n_devs = 1; }
-void bt_connect(int i) { connected = i; BT = BT_CONNECTED; }
-void bt_disconnect(void) { connected = -1; BT = BT_IDLE; }
 
 /* ---------------------------------------------------------------- cada segundo */
 void model_tick_1s(void)
@@ -53,4 +41,5 @@ void model_library_changed(void)
 void player_set_volume(int v)
 {
     P.volume = v < 0 ? 0 : v > 100 ? 100 : v;
+    bt_set_volume(P.volume);                           /* el volumen lo aplica el ESP32 al audio que manda */
 }

@@ -54,17 +54,21 @@ void player_prev(void) { if (P.song >= 0) { P.song = (P.song + N_SONGS - 1) % N_
 void player_seek(uint16_t s) { P.pos_s = s; }
 void player_set_shuffle(bool on) { P.shuffle = on; }
 void player_cycle_repeat(void) { P.repeat = (repeat_t)((P.repeat + 1) % 3); }
+void player_set_volume(int v) { P.volume = v < 0 ? 0 : v > 100 ? 100 : v; }
 
 static bt_state_t BT = BT_IDLE;
-static bt_dev_t devs[] = { { "Cascos de \xC3\x9Arsula", -58, true }, { "JBL Tune 510BT", -67, false }, { "Altavoz sal\xC3\xB3n", -81, false } };
+static bt_dev_t devs[] = { { "Cascos de \xC3\x9Arsula", -58, true, true }, { "JBL Tune 510BT", -67, false, true },
+                           { "Altavoz sal\xC3\xB3n", -81, false, true } };
 static int n_devs, connected = -1;
+static uint32_t bt_rev;
+uint32_t bt_revision(void) { return bt_rev; }
 bt_state_t bt_state(void) { return BT; }
 const char *bt_connected_name(void) { return connected >= 0 ? devs[connected].name : NULL; }
 int bt_dev_count(void) { return n_devs; }
 const bt_dev_t *bt_dev(int i) { return &devs[i]; }
-void bt_scan(void) { BT = BT_SCANNING; n_devs = 3; }
-void bt_connect(int i) { connected = i; BT = BT_CONNECTED; }
-void bt_disconnect(void) { connected = -1; BT = BT_IDLE; }
+void bt_scan(void) { BT = BT_SCANNING; n_devs = 3; bt_rev++; }
+void bt_connect(int i) { connected = i; BT = BT_CONNECTED; bt_rev++; }
+void bt_disconnect(void) { connected = -1; BT = BT_IDLE; bt_rev++; }
 
 
 /* avanza la cancion en curso (la placa lo llama cada segundo mientras no hay audio real) */

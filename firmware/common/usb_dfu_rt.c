@@ -124,6 +124,8 @@ static uint8_t q_get(queue_t *q) { uint8_t c = q->b[q->t]; q->t = (q->t + 1) & (
 static volatile int bridge_on, configured, in1_busy, out1_paused;
 static uint8_t line_coding[7] = { 0x00, 0xC2, 0x01, 0x00, 0, 0, 8 };   /* 115200 8N1 */
 volatile uint32_t usb_bridge_bytes_in, usb_bridge_bytes_out;
+volatile uint32_t usb_bridge_host_bytes;               /* bytes que el PC ha mandado al ESP32 (esptool, un monitor) */
+void (*volatile usb_bridge_rx_tap)(uint8_t c);         /* cada byte que llega del ESP32, desde la interrupcion */
 
 static void uart_set_baud(void)
 {
@@ -337,12 +339,46 @@ void usb_bridge_start(void)
     bridge_on = 1;
 }
 
+/* El propio STM32 habla con el ESP32 por el mismo UART: mete los bytes en la cola del PC -> ESP32.
+ * Devuelve 0 si el puente no esta en marcha o no caben todos (no manda nada a medias). */
+int usb_bridge_inject(const uint8_t *p, uint32_t n)
+{
+    if (!bridge_on) return 0;
+    int ok = 0;
+    __asm volatile ("cpsid i" ::: "memory");           /* la cola tambien la llenan/vacian las interrupciones */
+    if (q_free(&q_host2esp) >= n) {
+        for (uint32_t i = 0; i < n; i++) q_put(&q_host2esp, p[i]);
+        U2_CR1 |= 1u << 7;                             /* TXEIE */
+        ok = 1;
+    }
+    __asm volatile ("cpsie i" ::: "memory");
+    return ok;
+}
+
+/* velocidad actual del UART del ESP32 (la cambia el PC con SET_LINE_CODING; esptool la deja en 460800) */
+uint32_t usb_bridge_baud(void)
+{
+    return line_coding[0] | (line_coding[1] << 8) | (line_coding[2] << 16) | ((uint32_t)line_coding[3] << 24);
+}
+void usb_bridge_set_baud(uint32_t baud)
+{
+    __asm volatile ("cpsid i" ::: "memory");
+    line_coding[0] = (uint8_t)baud; line_coding[1] = (uint8_t)(baud >> 8);
+    line_coding[2] = (uint8_t)(baud >> 16); line_coding[3] = (uint8_t)(baud >> 24);
+    uart_set_baud();
+    __asm volatile ("cpsie i" ::: "memory");
+}
+
 void USART2_IRQHandler(void)
 {
     uint32_t sr = U2_SR;
     if (sr & ((1u << 5) | (1u << 3))) {                /* RXNE / ORE */
         uint8_t c = (uint8_t)U2_DR;
-        if (sr & (1u << 5)) { q_put(&q_esp2host, c); usb_bridge_bytes_in++; }
+        if (sr & (1u << 5)) {
+            q_put(&q_esp2host, c); usb_bridge_bytes_in++;
+            void (*tap)(uint8_t) = usb_bridge_rx_tap;
+            if (tap) tap(c);
+        }
         ep1_try_send();
     }
     if ((U2_CR1 & (1u << 7)) && (sr & (1u << 7))) {    /* TXE */
@@ -389,7 +425,7 @@ void OTG_FS_IRQHandler(void)
                 for (uint32_t k = 0; k < 4 && i + k < bcnt; k++) {
                     uint8_t c = (uint8_t)(w >> (8 * k));
                     if (ep == 0 && i + k < 7) line_coding[i + k] = c;
-                    else if (ep == 1 && bridge_on) q_put(&q_host2esp, c);
+                    else if (ep == 1 && bridge_on) { q_put(&q_host2esp, c); usb_bridge_host_bytes++; }
                 }
             }
             if (ep == 1 && bcnt && bridge_on) U2_CR1 |= 1u << 7;   /* TXEIE: empezar a enviar al ESP32 */

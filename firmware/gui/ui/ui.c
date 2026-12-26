@@ -31,6 +31,7 @@ static lv_obj_t *scr, *status_bt, *status_bat, *content, *mini, *nav, *np;
 static lv_obj_t *nav_btn[4];
 static lv_obj_t *mini_cover, *mini_title, *mini_artist, *mini_play, *mini_bar;
 static lv_obj_t *np_cover, *np_title, *np_artist, *np_heart, *np_slider, *np_pos, *np_dur, *np_play, *np_shuffle, *np_repeat, *np_album, *np_bt;
+static lv_obj_t *np_vol, *bt_vol;       /* barras de volumen: en Reproduciendo y en Cascos (esta, solo conectado) */
 static ui_tab_t cur_tab;
 static int cur_album = -1;              /* album abierto en la pestana actual (-1 = lista) */
 static int lib_view;                    /* 0 albumes, 1 artistas, 2 canciones */
@@ -551,6 +552,30 @@ static void signal_bars(lv_obj_t *parent, int rssi)
     lv_obj_align(g, LV_ALIGN_RIGHT_MID, -6, 0);
 }
 
+/* altavoz + barra de volumen; devuelve la barra */
+static void on_volume(lv_event_t *e) { player_set_volume(lv_slider_get_value(lv_event_get_target_obj(e))); }
+static lv_obj_t *volume_row(lv_obj_t *parent, int w)
+{
+    lv_obj_t *row = box(parent);
+    lv_obj_set_size(row, w, 20);
+    lv_obj_t *ic = label(row, &sym_14, C_TEXT2, LV_SYMBOL_VOLUME_MAX);
+    lv_obj_align(ic, LV_ALIGN_LEFT_MID, 2, 0);
+    lv_obj_t *sl = lv_slider_create(row);
+    lv_obj_set_size(sl, LV_PCT(82), 4);
+    lv_obj_align(sl, LV_ALIGN_RIGHT_MID, -8, 0);
+    lv_slider_set_range(sl, 0, 100);
+    lv_slider_set_value(sl, player_get()->volume, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(sl, lv_color_hex(0x3A4148), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(sl, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sl, lv_color_hex(C_GREEN), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(sl, lv_color_hex(0xE8ECEF), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(sl, 4, LV_PART_KNOB);
+    lv_obj_set_ext_click_area(sl, 10);
+    lv_obj_add_event_cb(sl, on_volume, LV_EVENT_VALUE_CHANGED, NULL);
+    return sl;
+}
+
+static uint32_t bt_rev_shown;
 static void build_bt(void)
 {
     lv_obj_t *col = scroll_column();
@@ -564,9 +589,14 @@ static void build_bt(void)
     rivet(cardo, LV_ALIGN_BOTTOM_LEFT, 4, -4); rivet(cardo, LV_ALIGN_BOTTOM_RIGHT, -4, -4);
     lv_obj_t *ic = label(cardo, &noto_b22, st == BT_CONNECTED ? C_GREEN : C_TEXT2, LV_SYMBOL_BLUETOOTH);
     lv_obj_align(ic, LV_ALIGN_LEFT_MID, 16, 0);
-    const char *t1 = st == BT_CONNECTED ? bt_connected_name() : st == BT_CONNECTING ? "Conectando\xE2\x80\xA6" :
-                     st == BT_SCANNING ? "Buscando cascos\xE2\x80\xA6" : "Sin cascos";
-    const char *t2 = st == BT_CONNECTED ? "Conectados" : st == BT_SCANNING ? "Ponlos a emparejar" : "Pulsa Buscar";
+    bt_rev_shown = bt_revision();
+    const char *who = bt_connected_name();
+    const char *t1 = st == BT_CONNECTED ? who : st == BT_CONNECTING ? "Conectando\xE2\x80\xA6" :
+                     st == BT_SCANNING ? "Buscando cascos\xE2\x80\xA6" : st == BT_UNAVAILABLE ? "Sin Bluetooth" : "Sin cascos";
+    const char *t2 = st == BT_CONNECTED ? "Conectados" : st == BT_CONNECTING ? who : st == BT_SCANNING ? "Ponlos a emparejar" :
+                     st == BT_UNAVAILABLE ? "El chip Bluetooth no responde" : "Pulsa Buscar";
+    if (!t1) t1 = "";
+    if (!t2) t2 = "";
     lv_obj_t *l1 = label(cardo, &noto_b16, C_TEXT, t1);
     dots(l1, 120, 1);
     lv_obj_align(l1, LV_ALIGN_TOP_LEFT, 44, 12);
@@ -584,6 +614,10 @@ static void build_bt(void)
     lv_obj_align(btn, LV_ALIGN_RIGHT_MID, -10, 0);
     lv_obj_add_event_cb(btn, connected ? on_bt_disconnect : on_bt_scan, LV_EVENT_CLICKED, NULL);
 
+    if (connected) {
+        section_title(col, "Volumen");
+        bt_vol = volume_row(col, LV_PCT(100));
+    }
     if (bt_dev_count()) section_title(col, st == BT_SCANNING ? "Encontrados" : "Cascos cerca");
     for (int i = 0; i < bt_dev_count(); i++) {
         const bt_dev_t *d = bt_dev(i);
@@ -598,7 +632,7 @@ static void build_bt(void)
         lv_obj_t *n = label(r, &noto_14, C_TEXT, d->name);
         dots(n, 150, 1);
         lv_obj_align(n, LV_ALIGN_LEFT_MID, 34, 0);
-        signal_bars(r, d->rssi);
+        if (d->has_rssi) signal_bars(r, d->rssi);
         lv_obj_add_event_cb(r, on_bt_connect, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
     if (st != BT_CONNECTED) {
@@ -618,6 +652,7 @@ static void build_content(void)
     int keep = (key == last_key && old) ? lv_obj_get_scroll_y(old) : 0;
     last_key = key;
     vl.holder = NULL;
+    bt_vol = NULL;
     lv_obj_clean(content);
     if (cur_album >= 0) build_album(cur_album);
     else switch (cur_tab) {
@@ -734,24 +769,24 @@ static void build_now_playing(void)
     lv_obj_align(np_album, LV_ALIGN_TOP_MID, 0, 18);
 
     np_cover = box(np);                                /* se rellena en np_refresh */
-    lv_obj_set_size(np_cover, 150, 150);
-    lv_obj_align(np_cover, LV_ALIGN_TOP_MID, 0, 40);
+    lv_obj_set_size(np_cover, 130, 130);
+    lv_obj_align(np_cover, LV_ALIGN_TOP_MID, 0, 38);
     lv_obj_set_style_radius(np_cover, 6, 0);
 
     np_title = label(np, &noto_b22, C_TEXT, "");
     lv_label_set_long_mode(np_title, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
     lv_obj_set_width(np_title, 180);
-    lv_obj_align(np_title, LV_ALIGN_TOP_LEFT, 14, 196);
+    lv_obj_align(np_title, LV_ALIGN_TOP_LEFT, 14, 172);
     np_artist = label(np, &noto_14, C_TEXT2, "");
     dots(np_artist, 180, 1);
-    lv_obj_align(np_artist, LV_ALIGN_TOP_LEFT, 14, 222);
+    lv_obj_align(np_artist, LV_ALIGN_TOP_LEFT, 14, 198);
     np_heart = box(np);
     lv_obj_set_size(np_heart, 34, 34);
-    lv_obj_align(np_heart, LV_ALIGN_TOP_RIGHT, -8, 200);
+    lv_obj_align(np_heart, LV_ALIGN_TOP_RIGHT, -8, 176);
 
     np_slider = lv_slider_create(np);
     lv_obj_set_size(np_slider, 212, 4);
-    lv_obj_align(np_slider, LV_ALIGN_TOP_MID, 0, 250);
+    lv_obj_align(np_slider, LV_ALIGN_TOP_MID, 0, 226);
     lv_obj_set_style_bg_color(np_slider, lv_color_hex(0x3A4148), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(np_slider, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(np_slider, lv_color_hex(C_GREEN), LV_PART_INDICATOR);
@@ -760,9 +795,11 @@ static void build_now_playing(void)
     lv_obj_set_ext_click_area(np_slider, 10);
     lv_obj_add_event_cb(np_slider, on_np_seek, LV_EVENT_RELEASED, NULL);
     np_pos = label(np, &noto_12, C_TEXT2, "0:00");
-    lv_obj_align(np_pos, LV_ALIGN_TOP_LEFT, 14, 258);
+    lv_obj_align(np_pos, LV_ALIGN_TOP_LEFT, 14, 233);
     np_dur = label(np, &noto_12, C_TEXT2, "0:00");
-    lv_obj_align(np_dur, LV_ALIGN_TOP_RIGHT, -14, 258);
+    lv_obj_align(np_dur, LV_ALIGN_TOP_RIGHT, -14, 233);
+    np_vol = volume_row(np, 216);
+    lv_obj_align(lv_obj_get_parent(np_vol), LV_ALIGN_TOP_MID, 0, 249);
 
     np_shuffle = round_button(np, 34, LV_SYMBOL_SHUFFLE, false);
     lv_obj_align(np_shuffle, LV_ALIGN_BOTTOM_LEFT, 8, -8);
@@ -792,7 +829,7 @@ static void np_refresh(bool full)
     char b[24];
     if (full) {
         lv_obj_clean(np_cover);
-        lv_obj_t *c = cover(np_cover, s->album, 150);
+        lv_obj_t *c = cover(np_cover, s->album, 130);
         lv_obj_center(c);
         lv_label_set_text(np_title, s->title);
         lv_label_set_text(np_artist, a->artist);
@@ -842,7 +879,12 @@ void ui_refresh(void)
     char b[48];
     bt_state_t st = bt_state();
     if (st == BT_CONNECTED) lv_snprintf(b, sizeof b, LV_SYMBOL_BLUETOOTH " %s", bt_connected_name());
-    else lv_snprintf(b, sizeof b, LV_SYMBOL_BLUETOOTH " %s", st == BT_SCANNING ? "Buscando\xE2\x80\xA6" : "Sin cascos");
+    else lv_snprintf(b, sizeof b, LV_SYMBOL_BLUETOOTH " %s", st == BT_SCANNING ? "Buscando\xE2\x80\xA6" :
+                     st == BT_CONNECTING ? "Conectando\xE2\x80\xA6" : st == BT_UNAVAILABLE ? "Sin Bluetooth" : "Sin cascos");
+    if (np_vol && !lv_slider_is_dragged(np_vol)) lv_slider_set_value(np_vol, p->volume, LV_ANIM_OFF);   /* botones */
+    if (bt_vol && !lv_slider_is_dragged(bt_vol)) lv_slider_set_value(bt_vol, p->volume, LV_ANIM_OFF);
+    /* el Bluetooth cambia solo (aparecen cascos, se conecta, se corta): redibujar la pestana si se esta viendo */
+    if (cur_tab == TAB_BT && cur_album < 0 && bt_revision() != bt_rev_shown) build_content();
     lv_label_set_text(status_bt, b);
     lv_obj_set_style_text_color(status_bt, lv_color_hex(st == BT_CONNECTED ? C_GREEN : C_TEXT2), 0);
     const char *bat = p->battery > 85 ? LV_SYMBOL_BATTERY_FULL : p->battery > 60 ? LV_SYMBOL_BATTERY_3 :

@@ -51,20 +51,24 @@ void player_prev(void);
 void player_seek(uint16_t pos_s);
 void player_set_shuffle(bool on);
 void player_cycle_repeat(void);
+void player_set_volume(int v);          /* 0-100; fuera de rango se recorta */
 
 /* ---------------------------------------------------------------- Bluetooth (cascos) */
-typedef enum { BT_IDLE, BT_SCANNING, BT_CONNECTING, BT_CONNECTED } bt_state_t;
+/* BT_UNAVAILABLE: el chip Bluetooth (ESP32) no responde. */
+typedef enum { BT_IDLE, BT_SCANNING, BT_CONNECTING, BT_CONNECTED, BT_UNAVAILABLE } bt_state_t;
 
 typedef struct {
     char name[32];
-    int8_t rssi;                /* dBm */
+    int8_t rssi;                /* dBm; solo vale si has_rssi */
     bool known;                 /* ya emparejado antes */
+    bool has_rssi;              /* visto en la busqueda (los ya emparejados salen aunque no se vean) */
 } bt_dev_t;
 
 bt_state_t bt_state(void);
-const char *bt_connected_name(void);    /* NULL si no hay */
+const char *bt_connected_name(void);    /* los cascos conectados o a los que se esta conectando; NULL si no hay */
 int bt_dev_count(void);
 const bt_dev_t *bt_dev(int i);
+uint32_t bt_revision(void);             /* cambia cuando cambia el estado o la lista: hay que redibujar */
 void bt_scan(void);
 void bt_connect(int i);
 void bt_disconnect(void);

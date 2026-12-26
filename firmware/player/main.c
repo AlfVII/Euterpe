@@ -1,5 +1,6 @@
 /* Euterpe - reproductor. Interfaz (firmware/gui/ui) en la pantalla real con el tactil, biblioteca real de la
- * microSD (library.c) y bateria real (power.c). La reproduccion y el Bluetooth aun son simulados (model_board.c).
+ * microSD (library.c), bateria real (power.c) y Bluetooth real (bt.c, a traves del ESP32). La reproduccion aun es
+ * simulada (model_board.c).
  * Sigue teniendo el USB de siempre: dfu-util para grabarlo sin botones y /dev/ttyACM0 como puente al ESP32.
  * Ademas la microSD aparece como disco USB: en cuanto el ordenador la usa, el reproductor pasa a "modo disco"
  * (la interfaz deja de tocar la tarjeta) y al expulsarla o desenchufar vuelve a leer la musica. */
@@ -9,6 +10,7 @@
 #include "lvgl.h"
 #include "ui/ui.h"
 #include "model_board.h"
+#include "bt.h"
 #include "library.h"
 #include "power.h"
 #include "diag.h"
@@ -35,8 +37,8 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
  *   ST7789); con ella apagada no se dibuja nada y la CPU duerme entre interrupciones (WFI)
  * - tocar la pantalla o cualquier boton la enciende (ese primer toque no pulsa nada)
  * - boton de encendido: pulsacion corta = pantalla si/no; larga (2,5 s) = apagar (suelta PWR_HOLD)
- * - VOL+/VOL-: volumen (aun sin audio)
- * - el ESP32 queda en reset mientras no haya Bluetooth de verdad (era lo que mas gastaba) */
+ * - VOL+/VOL-: volumen
+ * - el ESP32 (lo que mas gastaba) solo esta encendido mientras se usa el Bluetooth: lo lleva bt.c */
 #define SCREEN_OFF_MS 30000
 static bool screen_on = true, swallow_touch;
 static uint32_t last_activity;
@@ -188,10 +190,9 @@ int main(void)
     board_init();
     watchdog_start();
     esp32_uart_init();
-    pin_set(GPIOC, 0, 0);                              /* ESP32 en reset hasta que haya Bluetooth (el puente USB lo
-                                                          suelta si un programa abre el puerto con DTR/RTS) */
     pin_pull(GPIOC, 3, PULL_UP); pin_pull(GPIOC, 6, PULL_UP);   /* VOL+, VOL- */
     if (board_hse_ok) { usb_init(); usb_bridge_start(); }
+    bt_init();
 
     lcd_init();
     touch_init();
@@ -232,6 +233,7 @@ int main(void)
     last_activity = board_ms;
     for (;;) {
         watchdog_kick();
+        bt_poll();
         msc_poll();
         buttons_tick();
         if (screen_on && board_ms - last_activity > SCREEN_OFF_MS) screen_set(false);

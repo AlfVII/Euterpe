@@ -2,7 +2,7 @@
 LVGL = ../lib/lvgl
 GUI = ../gui
 COMMON = ../common
-SRCS = main.c lcd.c touch.c model_board.c library.c power.c diag.c $(COMMON)/board.c $(COMMON)/usb_dfu_rt.c $(COMMON)/usb_msc.c \
+SRCS = main.c lcd.c touch.c model_board.c bt.c library.c power.c diag.c $(COMMON)/board.c $(COMMON)/usb_dfu_rt.c $(COMMON)/usb_msc.c \
        $(COMMON)/sd.c $(COMMON)/fat.c $(GUI)/ui/ui.c \
        $(wildcard $(GUI)/fonts/*.c) $(shell find $(LVGL)/src -name '*.c')
 OBJS = $(patsubst %.c,build/%.o,$(subst ../,up/,$(SRCS)))
