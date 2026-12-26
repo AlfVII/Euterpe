@@ -95,6 +95,7 @@ SET_LOOP_TASK_STACK_SIZE(24 * 1024);               // mp3dec_decode_frame usa un
 #define IN_CAP (16 * 1024)                         // MP3 sin decodificar (0,4 s a 320 kbit/s). La memoria va justa:
                                                    // con el Bluetooth en marcha quedan libres unos 130 KB en total
 #define IN_MARGIN 1024                             // hueco que no se ofrece al STM32
+#define JUNK_KEEP 4096                             // al saltar basura se guarda esta cola (un bloque mide hasta 2304 bytes)
 #define PCM_CAP 8192                               // muestras estereo decodificadas (186 ms); potencia de 2
 #define PCM_PRIME 3072                             // tras quedarse sin audio no se vuelve a sonar hasta tener esto (70 ms)
 #define OUT_HZ 44100
@@ -200,6 +201,13 @@ static void decode()
         if (info.frame_bytes <= 0) {               // no hay un bloque entero en lo que queda
             if (stream_eof) in_rd = in_wr;         // fin del fichero: lo que sobra no es audio
             else if (avail >= 8192) in_rd += 1024;    // 8 KB sin un bloque valido: basura, saltarla
+            break;
+        }
+        if (n == 0 && !stream_eof && (uint32_t)info.frame_bytes >= avail) {
+            /* nada valido en todo lo que hay: minimp3 lo da todo por basura, pero el final puede ser el principio del
+               primer bloque de audio (no lo acepta hasta ver la cabecera del siguiente). Se guarda la cola y se
+               vuelve a mirar cuando llegue mas; si no, tras una etiqueta grande se perdia el arranque de la cancion */
+            if (avail > JUNK_KEEP) in_rd += avail - JUNK_KEEP;
             break;
         }
         in_rd += (uint32_t)info.frame_bytes;
